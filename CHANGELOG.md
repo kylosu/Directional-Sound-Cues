@@ -7,6 +7,7 @@
 ### Added
 
 - Added a colour-blind choice to the colour option. Cues run from orange up close to blue far away, breaking windows and doors are orange, and soundwaves are yellow.
+- Added a car beside the arc of a zombie that is attacking a vehicle with someone in it, or an empty one with its siren on. When zombies share an arc, the car comes after the window and door marks and before the burst.
 
 ### Changed
 

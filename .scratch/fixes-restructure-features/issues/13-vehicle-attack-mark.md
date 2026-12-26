@@ -4,16 +4,16 @@
 
 **Blocked by:** 09 (Separate cue tracking from drawing)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** sonnet
 
 **Spec:** `.scratch/fixes-restructure-features/spec.md`
 
-- [ ] A zombie attacking any vehicle gets the mark
-- [ ] The picture is made by the existing texture tool, in the same brush style as the other marks
-- [ ] On a shared arc, marks show in this order: window, door, barricaded window, barricaded door, vehicle, burst, watch
-- [ ] The zombie sounds tooltip explains the mark
-- [ ] Tests cover the mark and its place in the order
-- [ ] A screenshot is ready for the user to judge the picture by eye
-- [ ] The changelog lists the feature
+- [x] A zombie attacking any vehicle gets the mark
+- [x] The picture is made by the existing texture tool, in the same brush style as the other marks
+- [x] On a shared arc, marks show in this order: window, door, barricaded window, barricaded door, vehicle, burst, watch
+- [x] The zombie sounds tooltip explains the mark
+- [x] Tests cover the mark and its place in the order
+- [x] A screenshot is ready for the user to judge the picture by eye
+- [x] The changelog lists the feature

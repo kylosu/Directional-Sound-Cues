@@ -147,10 +147,15 @@ local function openingOf(target)
 	return opening, opening ~= nil and (boarded or target:isBarricaded())
 end
 
---- The mark for a zombie making more than its usual noise.
+--- The mark for a zombie making more than its usual noise. Zombies attack a vehicle with someone in
+--- it, and bang on an empty one that has its siren on.
 function Classifying.markFor(zombie, isRinging)
-	if zombie:getActionStateName() == "thump" then
-		local opening, boarded = openingOf(zombie:getThumpTarget())
+	local state = zombie:getActionStateName()
+	if state == "attackvehicle" or state == "attackvehicle-network" then return "vehicle" end
+	if state == "thump" then
+		local target = zombie:getThumpTarget()
+		if target and instanceof(target, "BaseVehicle") then return "vehicle" end
+		local opening, boarded = openingOf(target)
 		return opening and (boarded and opening .. "boarded" or opening) or "bang"
 	end
 	return isRinging and "ring" or nil

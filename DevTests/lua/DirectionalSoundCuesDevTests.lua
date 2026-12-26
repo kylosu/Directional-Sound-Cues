@@ -97,7 +97,7 @@ end
 
 local ART = { "near", "mid", "far", "hunt_near", "hunt_mid", "hunt_far", "device_near", "device_mid",
 	"device_far", "floor", "disc", "mark_window", "mark_door", "mark_windowboarded", "mark_doorboarded",
-	"mark_bang", "mark_ring", "icon_gun", "icon_alarm", "icon_vehicle", "icon_helicopter", "icon_glass",
+	"mark_bang", "mark_ring", "mark_vehicle", "icon_gun", "icon_alarm", "icon_vehicle", "icon_helicopter", "icon_glass",
 	"icon_door", "icon_loud", "icon_noise", "icon_person", "icon_animal", "icon_machine" }
 
 --- The mod draws nothing until all its art has loaded, so a batch's first case has to wait for it.
@@ -1210,10 +1210,10 @@ local function reportAt(car, radius, volume)
 	addSound(nil, math.floor(car:getX()), math.floor(car:getY()), math.floor(car:getZ()), radius, volume)
 end
 
-local function parkedCar()
+local function parkedCar(kind)
 	local car = searchAround(8, 20, function(square)
 		if not square:isOutside() or not square:isFree(false) then return nil end
-		return addVehicleDebug("Base.CarNormal", IsoDirections.E, nil, square)
+		return addVehicleDebug(kind or "Base.CarNormal", IsoDirections.E, nil, square)
 	end)
 	assert(car, "no room for a car nearby")
 	Kit.onCleanup(function() car:permanentlyRemove() end)
@@ -2238,5 +2238,205 @@ ZomboidDevTests.batch {
 	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
 	cases = {
 		{ id = "palette-shots.grounds", limit = 120, steps = shotSteps() },
+	},
+}
+
+------------------------------------------------------------------ the vehicle mark
+
+--- Puts a character beside the driver's door of a car.
+local function moveToDriverDoor(zombie, car)
+	local at = car:getAreaCenter(car:getPartById("DoorFrontLeft"):getArea())
+	zombie:setX(at:getX())
+	zombie:setY(at:getY())
+end
+
+--- Seats the player in a car, as sourceless.own-vehicle does.
+local function getIn(car)
+	local player = getPlayer()
+	Kit.onCleanup(function() car:exit(player) end)
+	car:enter(0, player)
+	car:setCharacterPosition(player, 0, "inside")
+end
+
+--- A zombie that goes for the player in the car. It has to move by itself, or the game makes it
+--- forget them at once.
+local function attacker(car)
+	local zombie = Kit.zombie(3, 3)
+	moveToDriverDoor(zombie, car)
+	zombie:faceThisObject(getPlayer())
+	zombie:setTarget(getPlayer())
+	return zombie
+end
+
+local function isAttackingVehicle(zombie) return zombie:getActionStateName() == "attackvehicle" end
+
+local function markOf(c, zombie)
+	local arc = cueAt(c.state.shown.arcs, zombie)
+	return arc and arc.mark
+end
+
+--- A police car with its siren going, which is what draws zombies to an empty one.
+local function sireningCar()
+	local car = parkedCar("Base.CarLightsPolice")
+	car:setLightbarSirenMode(1)
+	Kit.onCleanup(function() car:setLightbarSirenMode(0) end)
+	return car
+end
+
+ZomboidDevTests.batch {
+	id = "vehicle-mark",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{
+			-- No noise is made for the zombie, so the mod has to hear it by itself.
+			id = "vehicle-mark.player-inside",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.car = parkedCar()
+					return Wait.seconds(1)
+				end,
+				function(c)
+					getIn(c.state.car)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					c:check(getPlayer():getVehicle() == c.state.car, "setup: the player is in the car")
+					c.state.zombie = attacker(c.state.car)
+					return Wait.untilTrue(function() return isAttackingVehicle(c.state.zombie) end, 20)
+				end,
+				function(c)
+					c:evidence("state", c.state.zombie:getActionStateName())
+					c:check(not c.timedOut, "setup: the zombie attacks the car")
+					return Wait.untilTrue(function() return markOf(c, c.state.zombie) == "vehicle" end, 10)
+				end,
+				function(c)
+					c:equal("vehicle", markOf(c, c.state.zombie), "a zombie attacking the player's car gets the mark")
+					c:equal(1, arcs(c), "it has one arc")
+				end,
+			},
+		},
+		{
+			-- The game turns zombies on an empty car only when its siren is on, and only when one gets very
+			-- close to its middle, which a case can't arrange. This sets the target the game would set.
+			id = "vehicle-mark.siren",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.car = sireningCar()
+					return Wait.seconds(1)
+				end,
+				function(c)
+					local car = c.state.car
+					local dx = math.floor(car:getX()) - math.floor(getPlayer():getX())
+					local dy = math.floor(car:getY()) - math.floor(getPlayer():getY())
+					c.state.zombie = thumpingZombie(dx, dy + 2, car)
+					return untilBanging({ c.state.zombie })
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: the zombie bangs on the car")
+					return Wait.untilTrue(function() return markOf(c, c.state.zombie) == "vehicle" end, 10)
+				end,
+				function(c)
+					c:equal("vehicle", markOf(c, c.state.zombie), "a zombie attacking a sirening car gets the mark")
+					c:equal(1, arcs(c), "it has one arc")
+				end,
+			},
+		},
+		{
+			-- In each direction the zombie with the weaker mark stands closer, so the arc points at it.
+			id = "vehicle-mark.order",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					local car = parkedCar()
+					c.state.vehicleNear = thumpingZombie(4, 0, car)
+					c.state.door = thumpingZombie(7, 0, build("door", 7, 0))
+					c.state.burst = thumpingZombie(0, 4, build("shelves", 0, 4))
+					c.state.vehicleFar = thumpingZombie(0, 7, car)
+					c.state.all = { c.state.vehicleNear, c.state.door, c.state.burst, c.state.vehicleFar }
+					return untilBanging(c.state.all)
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: four zombies bang on things")
+					return Wait.untilTrue(function()
+						for _, zombie in ipairs(c.state.all) do
+							if zombie:getEmitter():isClear() then return false end
+						end
+						return true
+					end, 30)
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: all four can be heard")
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					c:equal(2, arcs(c), "setup: the zombies in each direction share an arc")
+					c:equal("door", markOf(c, c.state.vehicleNear), "a door comes before a car")
+					c:equal("vehicle", markOf(c, c.state.burst), "a car comes before a burst")
+				end,
+			},
+		},
+	},
+}
+
+-- Screenshots to judge the vehicle mark by eye. Not in runAll: it checks no more than that the mark is
+-- there. One zombie attacks the car the player sits in, and one farther off stands for a distant attack.
+local function markShotSteps()
+	local steps = {
+		watch,
+		openGround,
+		function(c)
+			c.state.car = parkedCar()
+			return Wait.seconds(1)
+		end,
+		function(c)
+			getIn(c.state.car)
+			return Wait.seconds(0.5)
+		end,
+		function(c)
+			c.state.near = attacker(c.state.car)
+			c.state.far = thumpingZombie(-8, -8, c.state.car)
+			return Wait.untilTrue(function() return isAttackingVehicle(c.state.near) end, 20)
+		end,
+	}
+	local grounds = {
+		{ name = "snow", prepare = function()
+			getGameTime():setTimeOfDay(12)
+			getCore():setForceSnow(true)
+			Kit.onCleanup(function() getCore():setForceSnow(false) end)
+		end },
+		{ name = "night", prepare = function()
+			getCore():setForceSnow(false)
+			getGameTime():setTimeOfDay(1)
+		end },
+	}
+	for _, ground in ipairs(grounds) do
+		table.insert(steps, function()
+			ground.prepare()
+			-- Time for the light or the snow to settle.
+			return Wait.seconds(8)
+		end)
+		table.insert(steps, function(c)
+			return Wait.untilTrue(function()
+				return markOf(c, c.state.near) == "vehicle" and markOf(c, c.state.far) == "vehicle"
+			end, 15)
+		end)
+		table.insert(steps, function(c)
+			c:check(not c.timedOut, ground.name .. ": both arcs have the car")
+			return Kit.screenshot("vehicle-mark-" .. ground.name)
+		end)
+	end
+	return steps
+end
+
+ZomboidDevTests.batch {
+	id = "vehicle-mark-shots",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{ id = "vehicle-mark-shots.grounds", limit = 90, steps = markShotSteps() },
 	},
 }

@@ -41,9 +41,9 @@ local NEAR_TILES = 4         -- a zombie this close ranks with those breaking in
 local KEEP_TILES = 1.5       -- how much closer a zombie must be to take the place of one that has an arc
 
 local CALM_LEVEL = 0.65      -- calm zombies and harmless sounds get fainter cues, but thin soundwaves need full strength
--- What a zombie is banging on, or a ringing alarm it carries. When zombies share an arc, the lowest
--- number shows. Boards buy time, so an opening without them comes first.
-local MARK_RANK = { window = 1, door = 2, windowboarded = 3, doorboarded = 4, bang = 5, ring = 6 }
+-- What a zombie is banging on or attacking, or a ringing alarm it carries. When zombies share an arc,
+-- the lowest number shows. Boards buy time, so an opening without them comes first.
+local MARK_RANK = { window = 1, door = 2, windowboarded = 3, doorboarded = 4, vehicle = 5, bang = 6, ring = 7 }
 
 local Tracking = {}
 

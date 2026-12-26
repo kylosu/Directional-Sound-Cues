@@ -254,6 +254,21 @@ def shut_door():
                  stroke(10, 58, 56, 59, 3.6), np.exp(-(np.hypot(mx - 41, my - 38) / 4) ** 2), 0.28 * inside)
 
 
+def car():
+    """Seen from the side: a face-on car at this size would pass for a window."""
+    wheels = [np.hypot(mx - x, my - 47) for x in (15, 49)]
+    # A cabin narrower than the long body under it, both lightly filled so it reads as one solid shape.
+    cabin = np.clip(np.minimum.reduce([my - 12, 33 - my, (mx - 11) + (my - 33) * 0.45,
+                                       (52 - mx) + (my - 33) * 0.6]) / 4, 0, 1)
+    body = np.clip(np.minimum.reduce([my - 29, 47 - my, mx - 2, 62 - mx]) / 4, 0, 1)
+    shell = merge(stroke(10, 31, 19, 12, 3.6, 0.4), stroke(17, 13, 42, 12, 3.8, 0.4), stroke(39, 11, 53, 31, 3.6, 0.4),
+                  stroke(1, 32, 63, 31, 4, 0.4), stroke(3, 30, 3, 47, 3.8, 0.4), stroke(61, 30, 61, 47, 3.8, 0.4),
+                  stroke(1, 45, 63, 45, 3.8, 0.4), stroke(30, 13, 31, 30, 2.6, 0.4), 0.55 * np.maximum(cabin * 0.4, body))
+    # A gap around each wheel keeps them round against the body.
+    shell = shell * np.clip((np.minimum(*wheels) - 10) / 3, 0, 1)
+    return merge(shell, *[np.clip((9.5 - away) / 3, 0, 1) for away in wheels])
+
+
 def boarded(mark, y):
     """One plank, placed to leave the panes or the doorknob showing."""
     ends = (-1, y + 7, 65, y - 7)
@@ -276,7 +291,7 @@ def ring():
 
 
 for name, alpha in {"bang": bang(), "ring": ring(), "window": window(), "door": shut_door(),
-                    "windowboarded": boarded(window(), 32), "doorboarded": boarded(shut_door(), 23)}.items():
+                    "vehicle": car(), "windowboarded": boarded(window(), 32), "doorboarded": boarded(shut_door(), 23)}.items():
     alpha = alpha.reshape(N, SS, N, SS).mean(axis=(1, 3))
     rgba = np.full((N, N, 4), 255, np.uint8)
     rgba[..., 3] = np.round(alpha * 255)

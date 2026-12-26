@@ -39,7 +39,7 @@ local WHITE_CHOICE, COLOUR_BLIND_CHOICE = 2, 3 -- choices of the colour option
 local DEVICE_RING = 0.72
 
 local MARK_HALF = 26         -- the brush-stroke picture beside a zombie's arc, with its empty border
-local MARKS = { "window", "door", "windowboarded", "doorboarded", "bang", "ring" }
+local MARKS = { "window", "door", "windowboarded", "doorboarded", "vehicle", "bang", "ring" }
 
 local STRENGTH = { 0.6, 1.0, 1.5 }
 local SIZE = { 0.8, 1.0, 1.3, 1.6 }
