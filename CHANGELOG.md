@@ -25,6 +25,7 @@
 
 ### Fixed
 
+- Fixed old sounds appearing as new ones when you bring back a hidden interface.
 - Fixed zombies breaking a window or door right beside you without showing an icon.
 
 ## 0.1.0 - 2026-12-25

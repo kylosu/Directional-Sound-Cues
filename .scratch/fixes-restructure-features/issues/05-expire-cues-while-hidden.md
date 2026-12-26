@@ -4,15 +4,15 @@
 
 **Blocked by:** 01 (Commit the current batch)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** sonnet
 
 **Spec:** `.scratch/fixes-restructure-features/spec.md`
 
-- [ ] A sound made while the interface was hidden, and since expired, doesn't show when it returns
-- [ ] A sound still going when the interface returns shows straight away
-- [ ] Cues still freeze while the game is paused
-- [ ] The change is as small as possible. The full move to game ticks belongs to ticket 09
-- [ ] A test hides the interface, makes a sound, waits, and checks that nothing old appears
-- [ ] The existing pause case still passes, and the changelog lists the fix
+- [x] A sound made while the interface was hidden, and since expired, doesn't show when it returns
+- [x] A sound still going when the interface returns shows straight away
+- [x] Cues still freeze while the game is paused
+- [x] The change is as small as possible. The full move to game ticks belongs to ticket 09
+- [x] A test hides the interface, makes a sound, waits, and checks that nothing old appears
+- [x] The existing pause case still passes, and the changelog lists the fix

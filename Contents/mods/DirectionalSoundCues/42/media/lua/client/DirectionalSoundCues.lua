@@ -11,7 +11,7 @@ local OPTIONS_ID = "DirectionalSoundCues"
 local FADE_IN_MS = 120
 local FADE_OUT_MS = 700
 local EASE_MS = 90           -- how quickly a cue slides when its source moves
-local MAX_FRAME_MS = 100     -- a loading hitch should not skip a whole fade
+local MAX_STEP_MS = 100      -- a pause or a loading hitch should not be added to the clock in one go
 local LISTEN_MS = 100        -- how often to check which zombies are making a sound
 local MERGE_ANGLE = math.rad(25)
 local FAR_TILES = 40         -- with normal hearing, cues look the same from here outwards
@@ -109,6 +109,7 @@ local NPC_VARIABLES = { "SurvivorNPC", "Bandit", "DTNPC" }
 
 local options = nil
 local clock = 0              -- real milliseconds, stopped while the game is paused
+local lastTick = nil
 local cues = {}
 local round = 0              -- counts listenForZombies passes
 local lastListen = 0
@@ -905,12 +906,17 @@ local function isArtLoaded()
 	return artLoaded
 end
 
-function Overlay:render()
+--- OnTick keeps going while the interface is hidden, which render doesn't, and stops while paused.
+local function advanceClock()
 	local now = getTimestampMs()
-	local elapsed = math.min(now - (self.lastFrame or now), MAX_FRAME_MS)
-	self.lastFrame = now
-	if isGamePaused() then elapsed = 0 end
-	clock = clock + elapsed
+	clock = clock + math.min(now - (lastTick or now), MAX_STEP_MS)
+	lastTick = now
+end
+
+function Overlay:render()
+	-- Not capped: after the interface was hidden, fades have all that time to catch up on.
+	local elapsed = clock - (self.drawnAt or clock)
+	self.drawnAt = clock
 
 	local player = getPlayer()
 	if not player or player:isDead() then
@@ -968,4 +974,5 @@ end
 
 Events.OnGameBoot.Add(createOptions)
 Events.OnGameStart.Add(start)
+Events.OnTick.Add(advanceClock)
 Events.OnWorldSound.Add(onWorldSound)

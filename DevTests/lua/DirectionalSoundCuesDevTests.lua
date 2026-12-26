@@ -320,6 +320,20 @@ local function cueAt(list, character, tolerance)
 	return near(list, angleTo(character:getX(), character:getY()), tolerance or 12)
 end
 
+--- Hides the interface, as the player's Toggle UI key does.
+local function hideInterface()
+	Kit.onCleanup(function() if not ISUIHandler.allUIVisible then ISUIHandler.toggleUI() end end)
+	ISUIHandler.toggleUI()
+end
+
+--- Shows the interface again and keeps every frame drawn from then on in c.state.frames. Call it
+--- after watch, whose listener has to run first.
+local function showInterface(c)
+	c.state.frames = {}
+	Kit.listen("OnPostUIDraw", function() table.insert(c.state.frames, c.state.shown) end)
+	ISUIHandler.toggleUI()
+end
+
 ------------------------------------------------------------------ cases
 
 ZomboidDevTests.batch {
@@ -980,6 +994,77 @@ ZomboidDevTests.batch {
 					return Wait.seconds(3)
 				end,
 				function(c) c:equal(0, #c.state.shown.waves, "turning the option off removes it") end,
+			},
+		},
+		{
+			id = "features.hidden-interface",
+			steps = {
+				watch,
+				openGround,
+				function()
+					Kit.sound(10, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(1, icons(c), "setup: an icon is showing before the interface is hidden")
+					hideInterface()
+					Kit.sound(-10, -10, LOUD)
+					-- Past the 2.5 seconds an icon holds, for both noises.
+					return Wait.seconds(2.6)
+				end,
+				function()
+					Kit.sound(0, 10, LOUD)
+					return Wait.seconds(0.3)
+				end,
+				function(c)
+					showInterface(c)
+					return Wait.seconds(1)
+				end,
+				function(c)
+					local first, old = nil, 0
+					for _, frame in ipairs(c.state.frames) do
+						if #frame.icons > 0 then first = first or frame end
+						if near(frame.icons, EAST, 5) or near(frame.icons, NORTHWEST, 5) then old = old + 1 end
+					end
+					c:equal(0, old, "no frame shows a noise that ended while the interface was hidden")
+					local current = first and near(first.icons, SOUTH, 5)
+					if not c:check(current ~= nil, "a noise still going shows when the interface returns") then return end
+					c:evidence("firstAlpha", current.alpha)
+					c:check(current.alpha > 0.7, "it is solid in the first frame it is drawn")
+				end,
+			},
+		},
+		{
+			id = "features.hidden-interface-radio",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					setOption("devices", true)
+					c.state.radio = playingRadio(6, 0)
+					return Wait.untilTrue(function() return near(c.state.shown.waves, EAST, 8) ~= nil end, 10)
+				end,
+				function() return Wait.seconds(0.5) end,
+				function(c)
+					local wave = near(c.state.shown.waves, EAST, 8)
+					if not c:check(wave ~= nil, "setup: the radio has a soundwave") then return end
+					c.state.steady = wave.alpha
+					hideInterface()
+					return Wait.seconds(3)
+				end,
+				function(c)
+					showInterface(c)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					local first = nil
+					for _, frame in ipairs(c.state.frames) do
+						if #frame.waves > 0 then first = first or frame end
+					end
+					local wave = first and near(first.waves, EAST, 8)
+					if not c:check(wave ~= nil, "the radio still has a soundwave when the interface returns") then return end
+					c:near(c.state.steady or 0, wave.alpha, 0.05, "at full strength from the first frame it is drawn")
+				end,
 			},
 		},
 		{
