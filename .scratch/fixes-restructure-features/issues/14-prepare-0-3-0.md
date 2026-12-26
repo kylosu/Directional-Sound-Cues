@@ -4,15 +4,15 @@
 
 **Blocked by:** 11 (Rank limited cues by urgency), 12 (Add the colour-blind palette), 13 (Add the vehicle attack mark)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** sonnet
 
 **Spec:** `.scratch/fixes-restructure-features/spec.md`
 
-- [ ] The README covers urgency-based limits, the colour-blind palette and the vehicle attack mark
-- [ ] The mod version is 0.3.0, and the changelog's unreleased section becomes that release
-- [ ] The full in-game test suite passes
-- [ ] Settings saved in 0.2.0 still load with the same meaning
-- [ ] The user has approved the palette and the vehicle mark from screenshots
-- [ ] The work is committed. Nothing is pushed or published to the Workshop
+- [x] The README covers urgency-based limits, the colour-blind palette and the vehicle attack mark
+- [x] The mod version is 0.3.0, and the changelog's unreleased section becomes that release
+- [x] The full in-game test suite passes
+- [x] Settings saved in 0.2.0 still load with the same meaning
+- [x] The user has approved the palette and the vehicle mark from screenshots
+- [x] The work is committed. Nothing is pushed or published to the Workshop
