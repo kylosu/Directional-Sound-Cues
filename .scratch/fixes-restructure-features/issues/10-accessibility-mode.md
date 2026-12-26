@@ -2,9 +2,11 @@
 
 **What to build:** A player who is deaf or hard of hearing can turn on an option that shows what a character with normal hearing would hear, whatever traits or headgear their character has.
 
+**Dropped on 2026-12-26:** the user decided that cues show only what the game plays to the character. Deaf characters get none, and Hard of Hearing characters get what they hear, as in 0.2.0.
+
 **Blocked by:** 09 (Separate cue tracking from drawing)
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 **Recommended model:** sonnet
 
