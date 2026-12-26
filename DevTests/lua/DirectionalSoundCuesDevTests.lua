@@ -2127,7 +2127,7 @@ local PALETTES = {
 		breach = { 1.00, 0.36, 0.26 }, wave = { 0.36, 0.78, 1.00 } },
 	{ choice = WHITE, name = "white", near = { 1, 1, 1 }, far = { 1, 1, 1 }, breach = { 1, 1, 1 },
 		wave = { 1, 1, 1 } },
-	{ choice = COLOUR_BLIND, name = "colour-blind", near = { 1, 0.621, 0.221 }, far = { 0.451, 0.604, 0.826 },
+	{ choice = COLOUR_BLIND, name = "colour-blind", near = { 0.962, 0.609, 0.259 }, far = { 0.435, 0.598, 0.842 },
 		breach = { 1.00, 0.40, 0.00 }, wave = { 1.00, 0.94, 0.35 } },
 }
 

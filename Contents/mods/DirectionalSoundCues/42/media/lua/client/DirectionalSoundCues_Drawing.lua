@@ -31,7 +31,7 @@ local BY_DISTANCE = { near = { 1.00, 0.36, 0.26 }, mid = { 1.00, 0.78, 0.42 }, f
 -- Chosen by comparing the four with protanopia, deuteranopia and tritanopia simulated. Orange against
 -- blue holds up in all three, and soundwaves are far lighter than either. A paler yellow would stand
 -- apart from the middle of the range better, but it all but vanishes on snow.
-local COLOUR_BLIND = { near = { 1.00, 0.40, 0.00 }, mid = { 1.00, 0.75, 0.35 }, far = { 0.25, 0.55, 1.00 },
+local COLOUR_BLIND = { near = { 1.00, 0.40, 0.00 }, mid = { 0.94, 0.73, 0.41 }, far = { 0.25, 0.55, 1.00 },
 	device = { 1.00, 0.94, 0.35 } }
 local WHITE_CHOICE, COLOUR_BLIND_CHOICE = 2, 3 -- choices of the colour option
 

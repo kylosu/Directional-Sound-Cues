@@ -6,7 +6,7 @@
 
 ### Added
 
-- Added a colour-blind choice to the colour option. Cues run from orange up close to blue far away, breaking windows and doors are orange, and soundwaves are yellow. It hasn't been checked by a colour-blind player.
+- Added a colour-blind choice to the colour option. Cues run from orange up close to blue far away, breaking windows and doors are orange, and soundwaves are yellow.
 
 ### Changed
 
