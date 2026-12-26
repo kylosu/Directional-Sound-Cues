@@ -88,18 +88,20 @@ local function findCue(state, record, angle, side)
 	return closest
 end
 
---- The most urgent rank and the closest distance among a set of zombies, as they are now. One within
---- `nearTiles` ranks with those breaking in.
+--- The most urgent rank among a set of zombies as they are now, the distance of the closest one of that
+--- rank, and the distance of the closest one of all. One within `nearTiles` ranks with those breaking in.
 local function zombieStanding(state, player, zombies, nearTiles)
-	local rank, closest = math.huge, math.huge
+	local rank, distance, closest = math.huge, math.huge, math.huge
 	for zombie in pairs(zombies) do
 		if not zombie:isDead() then
-			rank = math.min(rank, Classifying.zombieRank(zombie, state.memory.ringing[zombie] ~= nil))
-			closest = math.min(closest, (distancesTo(player, zombie:getX(), zombie:getY(), zombie:getZ())))
+			local away = distancesTo(player, zombie:getX(), zombie:getY(), zombie:getZ())
+			local own = away <= nearTiles and 1
+				or Classifying.zombieRank(zombie, state.memory.ringing[zombie] ~= nil)
+			if own < rank or own == rank and away < distance then rank, distance = own, away end
+			closest = math.min(closest, away)
 		end
 	end
-	if closest <= nearTiles then rank = 1 end
-	return rank, closest
+	return rank, distance, closest
 end
 
 --- The rank and distance of a sound that wants a cue. Lower ranks are more urgent.
@@ -116,8 +118,9 @@ local function standingOfCue(state, player, options, cue)
 	for zombie, heardAt in pairs(cue.zombies) do
 		if state.clock - heardAt >= LINGER_MS[options.linger] then cue.zombies[zombie] = nil end
 	end
-	local rank, distance = zombieStanding(state, player, cue.zombies, cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
-	cue.near = distance <= (cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
+	local rank, distance, closest = zombieStanding(state, player, cue.zombies,
+		cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
+	cue.near = closest <= (cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
 	return rank, distance - KEEP_TILES
 end
 
@@ -209,13 +212,15 @@ local function hear(state, pass, record)
 		cue.x, cue.y, cue.z, cue.source = x, y, z, source
 		cue.heardAt, cue.dropped, cue.fadeMs = state.clock, false, nil
 		-- Only a listening pass knows about every zombie that shares this arc, so only it clears these.
-		if record.round then cue.mark, cue.hunting = record.mark, record.hunting
+		-- An arc that has ended has nothing to keep.
+		if record.round or not live then cue.mark, cue.hunting = record.mark, record.hunting
 		else cue.mark, cue.hunting = strongerMark(record.mark, cue.mark), record.hunting or cue.hunting end
+		-- A cue that took over a live break stands for that one too.
+		cue.shared = live and (cue.shared or cue.group == "breach")
 		cue.group, cue.urgency, cue.icon, cue.round = record.group, record.urgency, record.icon, record.round
 		-- A calm zombie's noise must not fade the arc it shares with a hunting one.
 		cue.calm = record.calm and not cue.hunting
-		-- A cue that took over a live one stands for an earlier break too.
-		cue.byZombie, cue.shared = record.byZombie, live
+		cue.byZombie = record.byZombie
 		return
 	end
 	if not makeRoom(state, pass, record) then return end

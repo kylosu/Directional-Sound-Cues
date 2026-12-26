@@ -10,6 +10,7 @@ local BROKE_MS = 200         -- a breaking hit sounds twice at once, far closer 
 local SHOT_MS = 500          -- how long after the player fires a window can be their shot's doing
 local SHOT_WIDTH = 0.5       -- tiles from the line of aim to the middle of a window it goes through
 local SHOT_SLACK = math.rad(5)
+local SHOT_REACH_SLACK = 0.5 -- the game allows this much past the weapon's range
 local SCAN_MS = 1000         -- how often to look for generators and ringing alarms
 
 -- Tiles at which zombies fade to about -60 dB at full volume, measured from the game's own sound
@@ -32,7 +33,7 @@ function Listening.newMemory()
 	return {
 		lastHit = nil,           -- the tile the player last hit, and when
 		lastShot = nil,          -- where the player last fired from, which way, and when
-		otherHits = {},          -- the latest hit noise of each other player
+		hitNoises = {},          -- the latest hit noise of each player
 		repeated = {},           -- when each tile last made a noise that an alarm would repeat
 		generators = {},
 		lastGeneratorScan = nil,
@@ -73,6 +74,8 @@ end
 function Listening.noteSwing(memory, now, character, weapon)
 	if not weapon or not weapon:isRanged() then return end
 	memory.lastShot = { at = now, x = character:getX(), y = character:getY(), z = math.floor(character:getZ()),
+		-- As far as the game looks for targets and windows.
+		range = weapon:getMaxRange(character) + SHOT_REACH_SLACK,
 		aim = math.atan2(character:getForwardDirectionY(), character:getForwardDirectionX()) }
 end
 
@@ -87,8 +90,10 @@ local function isInShot(memory, now, x, y, z)
 	-- A window stands on the north or west edge of its tile.
 	local dx = x - lastShot.x + (window:isNorth() and 0.5 or 0)
 	local dy = y - lastShot.y + (window:isNorth() and 0 or 0.5)
+	local distance = math.sqrt(dx * dx + dy * dy)
+	if distance > lastShot.range then return false end
 	local off = math.abs(Geometry.angleBetween(lastShot.aim, math.atan2(dy, dx)))
-	return off < math.atan2(SHOT_WIDTH, math.sqrt(dx * dx + dy * dy)) + SHOT_SLACK
+	return off < math.atan2(SHOT_WIDTH, distance) + SHOT_SLACK
 end
 
 local function isOwnBreak(memory, now, x, y, z)
@@ -105,17 +110,17 @@ local function isOtherPlayer(player, source)
 	return source ~= nil and source ~= player and instanceof(source, "IsoPlayer") and not instanceof(source, "IsoAnimal")
 end
 
---- Notes another player's hit noise. A door or built object sounds the hit on it and, only if it gives
---- way, the same again. Returns the hit, and whether this is the second noise.
-local function noteOtherHit(memory, now, other, x, y, z)
-	local otherHits, tile = memory.otherHits, tileKey(x, y, z)
-	local first = otherHits[other]
+--- Notes a player's hit noise. A door or built object sounds the hit on it and, only if it gives way,
+--- the same again. Returns the hit, and whether this is the second noise.
+local function noteHitNoise(memory, now, hitter, x, y, z)
+	local hitNoises, tile = memory.hitNoises, tileKey(x, y, z)
+	local first = hitNoises[hitter]
 	if first and first.tile == tile and now - first.at < BROKE_MS then
-		otherHits[other] = nil
+		hitNoises[hitter] = nil
 		return first, true
 	end
-	otherHits[other] = { tile = tile, at = now }
-	return otherHits[other], false
+	hitNoises[hitter] = { tile = tile, at = now }
+	return hitNoises[hitter], false
 end
 
 ------------------------------------------------------------------ sounds the game reports
@@ -132,11 +137,13 @@ end
 --- nil. Reports arrive while other code runs, which can change an option or a trait just before, so
 --- each one is a pass of its own.
 function Listening.report(memory, player, now, x, y, z, radius, volume, source)
-	if source and (source == player or source == player:getVehicle()) then return nil end
+	-- The player's own noises get no cue, except that a hit can break through where a zombie is banging.
+	local isOwn = source ~= nil and source == player
+	if source and source == player:getVehicle() or isOwn and not isHit(radius, volume) then return nil end
 	-- Noted before any filter.
 	local hit, gaveWay = nil, false
-	if isHit(radius, volume) and isOtherPlayer(player, source) then
-		hit, gaveWay = noteOtherHit(memory, now, source, x, y, z)
+	if isHit(radius, volume) and (isOwn or isOtherPlayer(player, source)) then
+		hit, gaveWay = noteHitNoise(memory, now, source, x, y, z)
 	end
 	local pass = Filtering.newPass(memory, player, now)
 	if not pass then return nil end
@@ -151,9 +158,11 @@ function Listening.report(memory, player, now, x, y, z, radius, volume, source)
 			local opening = Classifying.possibleBreak(x, y, z)
 			if Filtering.passes(pass, opening) and Classifying.settle(opening) then hit.opening = opening end
 		end
+		if isOwn then return nil end
 		record = Classifying.reportRecord(pass, x, y, z, radius, volume, source)
 	end
 	if not record or not admit(pass, record) then return nil end
+	if isOwn and not record.byZombie then return nil end
 	if record.group == "breach" and not source and not record.byZombie and isOwnBreak(memory, now, x, y, z) then return nil end
 	return record, pass
 end

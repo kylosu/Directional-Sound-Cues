@@ -13,6 +13,13 @@
 
 - Changed which zombies get arcs when you limit how many show. Zombies banging on a window or door, or within 4 tiles, come first, then hunting, alert and calm ones. It used to go by distance alone.
 
+### Fixed
+
+- Fixed no alert showing when your hit broke a door or built object that a zombie was banging on.
+- Fixed a calm zombie's noise bringing back the claw marks or mark of an older arc that was fading out.
+- Fixed your own window break staying on screen in multiplayer when another noise already had an icon in that direction. This hasn't been tested on a server.
+- Fixed a window that broke beyond your gun's range being hidden as your own shot.
+
 ### Internal
 
 - Split the code that finds, sorts and filters sounds out of the main file. Every sound now goes through the same option, hearing and distance checks.

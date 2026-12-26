@@ -173,6 +173,9 @@ end
 --- Has a zombie make a noise at once, instead of waiting for its next groan.
 local function groan(zombie) soundAt(zombie, QUIET, zombie) end
 
+--- A louder noise, which carries far enough for a Hard of Hearing character a dozen tiles away.
+local function hail(zombie) soundAt(zombie, LOUD, zombie) end
+
 local function remove(zombie)
 	zombie:removeFromWorld()
 	zombie:removeFromSquare()
@@ -333,6 +336,16 @@ local function showInterface(c)
 	c.state.frames = {}
 	Kit.listen("OnPostUIDraw", function() table.insert(c.state.frames, c.state.shown) end)
 	ISUIHandler.toggleUI()
+end
+
+--- Waits for these zombies to start banging.
+local function untilBanging(zombies)
+	return Wait.untilTrue(function()
+		for _, zombie in ipairs(zombies) do
+			if zombie:getActionStateName() ~= "thump" then return false end
+		end
+		return true
+	end, 10)
 end
 
 ------------------------------------------------------------------ cases
@@ -1007,6 +1020,56 @@ ZomboidDevTests.batch {
 					c:equal(1, arcs(c), "the two share one arc")
 					c:equal("claw", arc and arc.kind, "it keeps its claw marks")
 					c:near(c.state.before or 0, arc and arc.alpha or 0, 0.05, "and its strength")
+				end,
+			},
+		},
+		{
+			-- A noise can find the arc of an older one while that is still fading out. Hard of Hearing
+			-- puts every voice out of earshot here, so only the reported noises draw arcs.
+			id = "features.reported-after-expiry",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					setOption("linger", 1)
+					Kit.addTrait(CharacterTrait.HARD_OF_HEARING)
+					c.state.hunting, c.state.calmEast = huntingZombie(11, 0), stillZombie(10, 0)
+					c.state.banging = thumpingZombie(-11, 0, build("shelves", -11, 0))
+					c.state.calmWest = stillZombie(-10, 0)
+					return untilBanging({ c.state.banging })
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: the zombie bangs on the shelves")
+					hail(c.state.hunting)
+					hail(c.state.banging)
+					return Wait.seconds(0.4)
+				end,
+				function(c)
+					local east = cueAt(c.state.shown.arcs, c.state.hunting)
+					local west = cueAt(c.state.shown.arcs, c.state.banging)
+					if not c:check(east ~= nil and west ~= nil, "setup: both zombies have arcs") then return end
+					c:equal("claw", east.kind, "setup: the hunting one has claw marks")
+					c:equal("bang", west.mark, "setup: the banging one has its mark")
+					local eastPeak, westPeak = east.alpha, west.alpha
+					return Wait.untilTrue(function()
+						local e = cueAt(c.state.shown.arcs, c.state.hunting)
+						local w = cueAt(c.state.shown.arcs, c.state.banging)
+						if not (e and w and e.alpha < eastPeak * 0.8 and w.alpha < westPeak * 0.8) then return false end
+						hail(c.state.calmEast)
+						hail(c.state.calmWest)
+						return true
+					end, 3)
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: the calm ones groan while the old arcs fade")
+					return Wait.seconds(0.35)
+				end,
+				function(c)
+					local east = cueAt(c.state.shown.arcs, c.state.calmEast)
+					local west = cueAt(c.state.shown.arcs, c.state.calmWest)
+					if not c:check(east ~= nil and west ~= nil, "both calm noises get arcs") then return end
+					c:equal("smooth", east.kind, "no claw marks are left over from the hunting zombie")
+					c:equal(nil, west.mark, "no mark is left over from the banging zombie")
 				end,
 			},
 		},
@@ -1699,6 +1762,100 @@ ZomboidDevTests.batch {
 			},
 		},
 		{
+			-- A door or built object sounds the player's hit and, only if it gives way, the same again.
+			id = "breaches.own-finishes-banged",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.stands, c.state.door = build("door", -8, 0), build("door", 8, 0)
+					c.state.shelves, c.state.alone = build("shelves", 0, 8), build("shelves", 0, -8)
+					thumpingZombie(-9, 0, c.state.stands)
+					thumpingZombie(9, 0, c.state.door)
+					thumpingZombie(0, 9, c.state.shelves)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					hit(c.state.stands, 100000)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("", iconNames(c), "a hit that a banged door stands up to is no breach")
+					hit(c.state.door, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					local square = c.state.door:getSquare() or squareAt(8, 0)
+					c:equal("door", iconNames(c), "a banged door the player finishes off is a breach, shown once")
+					c:check(near(c.state.shown.icons, angleTo(square:getX() + 0.5, square:getY() + 0.5), 8) ~= nil,
+						"and the icon points at it")
+					return Wait.seconds(5.5)
+				end,
+				function(c)
+					hit(c.state.shelves, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(c.state.shelves:getObjectIndex() == -1, "setup: the shelves broke")
+					c:equal("loud", iconNames(c), "so is a banged built object")
+					return Wait.seconds(5.5)
+				end,
+				function(c)
+					hit(c.state.alone, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(c.state.alone:getObjectIndex() == -1, "setup: the other shelves broke")
+					c:equal("", iconNames(c), "with no zombie banging, the player's own break shows nothing")
+				end,
+			},
+		},
+		{
+			-- A multiplayer client can hear of its hit after the break, when the break has taken over the
+			-- icon of another noise.
+			id = "breaches.own-takes-over-noise",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.window = build("window", 8, 0)
+					return Wait.seconds(0.5)
+				end,
+				function()
+					Kit.sound(10, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("loud", iconNames(c), "setup: a noise shows past the window")
+					noiseOn(c.state.window, 10, 20)
+					noiseOn(c.state.window, 20, 20, getPlayer())
+					-- The icon was already showing, so it takes its 0.7 seconds to fade out.
+					return Wait.seconds(1.2)
+				end,
+				function(c)
+					c:check(not string.find(iconNames(c), "glass", 1, true), "the player's own break is taken back")
+				end,
+			},
+		},
+		{
+			-- A pistol reaches 15 tiles.
+			id = "breaches.beyond-range",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.window = build("window", 22, 0)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					fire(1, 0)
+					smash(c.state.window)
+					return Wait.seconds(0.6)
+				end,
+				function(c) expectGlass(c, c.state.window, "a window farther than the shot reaches shows") end,
+			},
+		},
+		{
 			-- In multiplayer, a door another player hits sounds once, and twice when it gives way.
 			id = "breaches.other-player",
 			steps = {
@@ -1893,16 +2050,6 @@ local function bangingZombie(kind, dx, dy)
 	return zombie
 end
 
---- Waits for these zombies to start banging.
-local function untilBanging(zombies)
-	return Wait.untilTrue(function()
-		for _, zombie in ipairs(zombies) do
-			if zombie:getActionStateName() ~= "thump" then return false end
-		end
-		return true
-	end, 10)
-end
-
 --- Has every zombie in c.state.noisy groan a few times a second, in the order listed.
 local function keepGroaning(c)
 	local last = 0
@@ -2051,6 +2198,34 @@ ZomboidDevTests.batch {
 						"a break-in behind a calm zombie")
 					local arc = cueAt(c.state.shown.arcs, s.front)
 					c:equal("window", arc and arc.mark, "the shared arc has the window mark")
+				end,
+			},
+		},
+		{
+			-- A calm zombie in front shares its arc with an alert one far behind. The arc ranks as alert,
+			-- at the distance of the alert one.
+			id = "urgency.shared-arc-distance",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					limitToTwo()
+					c.state.front = placedZombie(6, 0)
+					c.state.back = bangingZombie("shelves", 13, 0)
+					c.state.south = bangingZombie("shelves", 0, 8)
+					c.state.northwest = bangingZombie("shelves", -7, -7)
+					return untilBanging({ c.state.back, c.state.south, c.state.northwest })
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: three zombies bang on things")
+					c.state.noisy = { c.state.south, c.state.northwest, c.state.back, c.state.front }
+					keepGroaning(c)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { south = s.south, northwest = s.northwest }, { sharedEast = s.front },
+						"the closer alert zombies win")
 				end,
 			},
 		},
