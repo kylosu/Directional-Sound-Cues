@@ -110,6 +110,12 @@ The mod is plain Lua and needs no build step. To redraw the textures, install Py
 python tools/make-textures.py
 ```
 
+To remake the poster and Workshop images, run this with the path to the GlobalTemplates checkout:
+
+```
+python tools/make-workshop-images.py --thumbnail-tool <GlobalTemplates>/Steam/workshop-thumbnail.py
+```
+
 ## Credits
 
 Inspired by Sound Direction Indicator by Nolan Ritchie. It shares no code or art with that mod.

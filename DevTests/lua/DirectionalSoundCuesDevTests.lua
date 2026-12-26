@@ -2645,3 +2645,165 @@ ZomboidDevTests.batch {
 		{ id = "vehicle-mark-shots.grounds", limit = 90, steps = markShotSteps() },
 	},
 }
+
+------------------------------------------------------------------ Workshop page captures
+
+local ZOMBIES_OFF = 3 -- choice of the zombie sounds option
+
+--- The closest doors and windows in the house's outer walls that are at least `from` tiles away, each with
+--- the tile offset of the ground outside it.
+local function outerOpenings(from)
+	local found, player = {}, getPlayer()
+	local x, y = math.floor(player:getX()), math.floor(player:getY())
+	for dx = -14, 14 do
+		for dy = -14, 14 do
+			local square = squareAt(dx, dy)
+			local object = square and (square:getIsoDoor() or square:getWindow())
+			if object then
+				-- It stands on the north or west edge of its square.
+				local ox, oy = dx - (object:getNorth() and 0 or 1), dy - (object:getNorth() and 1 or 0)
+				local other = squareAt(ox, oy)
+				if other and square:isOutside() ~= other:isOutside() then
+					if square:isOutside() then ox, oy = dx, dy end
+					local away = math.sqrt(ox * ox + oy * oy)
+					if away >= from then table.insert(found, { object = object, dx = ox, dy = oy, away = away }) end
+				end
+			end
+		end
+	end
+	table.sort(found, function(a, b) return a.away < b.away end)
+	return found
+end
+
+local function dress()
+	for _, item in ipairs({ "Base.Tshirt_WhiteLongSleeve", "Base.Trousers_Denim", "Base.Shoes_WorkBoots",
+		"Base.Jacket_LeatherBrown" }) do Kit.wear(item) end
+	-- As close as the game's zoom goes. Farther, stronger cues then clear the character and show up when
+	-- the capture is scaled down.
+	for _ = 1, 8 do getCore():doZoomScroll(0, -1) end
+	setOption("size", 4)
+	setOption("strength", 3)
+	getClimateManager():stopWeatherAndThunder()
+end
+
+--- Two captures of the same moment, with the cues and without them.
+local function pairSteps(name, prepare, expected)
+	return {
+		watch,
+		function(c)
+			dress()
+			getGameTime():setTimeOfDay(12)
+			return prepare(c)
+		end,
+		function(c)
+			c:check(not c.timedOut, "setup: the zombies are ready")
+			keepGroaning(c)
+			return Wait.seconds(2)
+		end,
+		function(c)
+			if c.state.window then c.state.window:smashWindow(false, false) end
+			-- Past a breach's pulses, and well within the time it holds.
+			return Wait.seconds(3)
+		end,
+		function(c)
+			c:check(arcs(c) >= expected, name .. ": at least " .. expected .. " arcs, got " .. arcs(c))
+			return Kit.screenshot(name .. "-with")
+		end,
+		function()
+			setOption("zombieVoices", ZOMBIES_OFF)
+			setOption("devices", false)
+			setOption("danger", false)
+			-- An icon already showing stays for its time.
+			return Wait.seconds(6)
+		end,
+		function(c)
+			c:check(isBlank(c), name .. ": no cues with the options off")
+			return Kit.screenshot(name .. "-without")
+		end,
+	}
+end
+
+local function prepareHouse(c)
+	local openings = outerOpenings(3)
+	assert(#openings >= 2, "the house has too few doors and windows")
+	c.state.noisy = {}
+	-- Openings in different directions, so each gets its own arc.
+	for _, at in ipairs(openings) do
+		local clear = #c.state.noisy < 3
+		for _, zombie in ipairs(c.state.noisy) do
+			if gap(angleTo(zombie:getX(), zombie:getY()), angleTo(getPlayer():getX() + at.dx, getPlayer():getY() + at.dy)) < 50 then
+				clear = false
+			end
+		end
+		if clear then
+			at.object:setHealth(100000)
+			table.insert(c.state.noisy, thumpingZombie(at.dx, at.dy, at.object))
+		end
+	end
+	return untilBanging(c.state.noisy)
+end
+
+local function prepareYard(c)
+	setOption("devices", true)
+	c.state.window = build("window", -16, 16)
+	local hunting = Kit.zombie(-11, 0)
+	hunting:faceThisObject(getPlayer())
+	hunting:setUseless(false)
+	c.state.noisy = { hunting, placedZombie(6, 6), placedZombie(5, -5) }
+	playingRadio(0, 7)
+	return Wait.untilTrue(function() return hunting:getTarget() ~= nil end, 10)
+end
+
+--- Opens the game's options at the Mods page, the way the pause menu does.
+local function openModOptions()
+	ToggleEscapeMenu(getCore():getKey(KeybindId.MAIN_MENU))
+	local screen = MainScreen.instance
+	screen.bottomPanel:setVisible(false)
+	screen.mainOptions:toUI()
+	screen.mainOptions:setVisible(true)
+	-- Hides the world behind the window.
+	local background = screen.mainOptions.backgroundColor
+	screen.mainOptions.backgroundColor = { r = 0.05, g = 0.05, b = 0.05, a = 1 }
+	screen.mainOptions.tabs:activateView(getText("UI_mainscreen_mods"))
+	Kit.onCleanup(function()
+		screen.mainOptions.backgroundColor = background
+		screen.mainOptions:setVisible(false)
+		screen.bottomPanel:setVisible(true)
+		ToggleEscapeMenu(getCore():getKey(KeybindId.MAIN_MENU))
+	end)
+end
+
+local yard = pairSteps("page-yard", prepareYard, 3)
+table.insert(yard, 2, openGround)
+table.insert(yard, 3, function()
+	getCore():setForceSnow(true)
+	Kit.onCleanup(function() getCore():setForceSnow(false) end)
+	return Wait.seconds(8)
+end)
+
+-- Captures for the Workshop page, used by tools/make-workshop-images.py. Not in runAll.
+ZomboidDevTests.batch {
+	id = "page-shots",
+	-- Shamblers, so the hunting one is still on its way when the captures are taken.
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1, ["ZombieLore.Speed"] = 3 },
+	cases = {
+		{ id = "page-shots.house", steps = pairSteps("page-house", prepareHouse, 2) },
+		{ id = "page-shots.yard", steps = yard },
+		{
+			id = "page-shots.settings",
+			steps = {
+				function()
+					openModOptions()
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local options = MainScreen.instance.mainOptions
+					c:check(options:isVisible(), "the options are open")
+					c:evidence("window", string.format("%d %d %d %d", options:getAbsoluteX(), options:getAbsoluteY(),
+						options:getWidth(), options:getHeight()))
+					return Kit.screenshot("page-settings")
+				end,
+			},
+		},
+	},
+}
