@@ -22,25 +22,24 @@ local PERSON_REACH = { open = 21, behindWalls = 15, hardOfHearing = 5 }
 local ANIMAL_TILES = 85      -- no animal call carries farther
 local RADIO_TILES = 16       -- the game stops playing radios and TVs beyond this
 
-local lastHit = nil          -- the tile the player last hit, and when
-local lastShot = nil         -- where the player last fired from, which way, and when
-local otherHits = {}         -- the latest hit noise of each other player
-local generators = {}
-local lastGeneratorScan = nil
-local ringing = {}           -- how far the alarm of each zombie carrying a ringing one can be heard
-local alarms = {}            -- every other watch or clock that is ringing
-local lastAlarmScan = nil
-
 local Listening = {
 	HIT_MS = 250,             -- the reports of one hit arrive together
 }
 
---- Forgets everything, for a new game.
-function Listening.reset()
-	lastHit, lastShot, otherHits = nil, nil, {}
-	generators, lastGeneratorScan = {}, nil
-	ringing, alarms, lastAlarmScan = {}, {}, nil
-	Classifying.reset()
+--- What listening remembers for one player. Each player needs their own, times included, because judging
+--- a noise also notes it: a second player hearing the same one would take it for a repeat.
+function Listening.newMemory()
+	return {
+		lastHit = nil,           -- the tile the player last hit, and when
+		lastShot = nil,          -- where the player last fired from, which way, and when
+		otherHits = {},          -- the latest hit noise of each other player
+		repeated = {},           -- when each tile last made a noise that an alarm would repeat
+		generators = {},
+		lastGeneratorScan = nil,
+		ringing = {},            -- how far the alarm of each zombie carrying a ringing one can be heard
+		alarms = {},             -- every other watch or clock that is ringing
+		lastAlarmScan = nil,
+	}
 end
 
 --- The way in for every sound: whether the player gets a cue for this record, once anything still
@@ -49,7 +48,7 @@ local function admit(pass, record)
 	if not Filtering.passes(pass, record) then return false end
 	if record.unsettled and not (Classifying.settle(record) and Filtering.passes(pass, record)) then return false end
 	if record.group == "zombie" then
-		record.mark = Classifying.markFor(record.source, ringing[record.source] ~= nil)
+		record.mark = Classifying.markFor(record.source, pass.memory.ringing[record.source] ~= nil)
 	end
 	return true
 end
@@ -59,28 +58,28 @@ end
 local function tileKey(x, y, z) return x .. "," .. y .. "," .. z end
 
 --- Notes that the player hit something on this tile.
-local function rememberHit(now, x, y, z)
-	lastHit = { tile = tileKey(x, y, z), at = now }
+local function rememberHit(memory, now, x, y, z)
+	memory.lastHit = { tile = tileKey(x, y, z), at = now }
 end
 
 --- Hits on windows, doors, barricades and built objects, before the game reports any of their noises.
 --- Multiplayer clients don't get this event.
-function Listening.noteHit(now, character, object)
-	if character ~= getPlayer() then return end
+function Listening.noteHit(memory, now, object)
 	local square = object:getSquare()
-	if square then rememberHit(now, square:getX(), square:getY(), square:getZ()) end
+	if square then rememberHit(memory, now, square:getX(), square:getY(), square:getZ()) end
 end
 
 --- Fired as a swing or shot lands, before a bullet breaks any window on its way.
-function Listening.noteSwing(now, character, weapon)
-	if character ~= getPlayer() or not weapon or not weapon:isRanged() then return end
-	lastShot = { at = now, x = character:getX(), y = character:getY(), z = math.floor(character:getZ()),
+function Listening.noteSwing(memory, now, character, weapon)
+	if not weapon or not weapon:isRanged() then return end
+	memory.lastShot = { at = now, x = character:getX(), y = character:getY(), z = math.floor(character:getZ()),
 		aim = math.atan2(character:getForwardDirectionY(), character:getForwardDirectionX()) }
 end
 
 --- Whether a window on this tile lies along the player's last shot. A shot through a window at a
 --- target has no hit to go by, so this is a guess.
-local function isInShot(now, x, y, z)
+local function isInShot(memory, now, x, y, z)
+	local lastShot = memory.lastShot
 	if not lastShot or now - lastShot.at >= SHOT_MS or z ~= lastShot.z then return false end
 	local square = getCell():getGridSquare(x, y, z)
 	local window = square and square:getWindow()
@@ -92,9 +91,10 @@ local function isInShot(now, x, y, z)
 	return off < math.atan2(SHOT_WIDTH, math.sqrt(dx * dx + dy * dy)) + SHOT_SLACK
 end
 
-local function isOwnBreak(now, x, y, z)
+local function isOwnBreak(memory, now, x, y, z)
+	local lastHit = memory.lastHit
 	local hit = lastHit and lastHit.tile == tileKey(x, y, z) and now - lastHit.at < Listening.HIT_MS
-	return hit or isInShot(now, x, y, z)
+	return hit or isInShot(memory, now, x, y, z)
 end
 
 --- Whether a noise is a hit. A hit sounds 20 by 20, unlike steps, shouts and gunshots.
@@ -107,8 +107,8 @@ end
 
 --- Notes another player's hit noise. A door or built object sounds the hit on it and, only if it gives
 --- way, the same again. Returns the hit, and whether this is the second noise.
-local function noteOtherHit(now, other, x, y, z)
-	local tile = tileKey(x, y, z)
+local function noteOtherHit(memory, now, other, x, y, z)
+	local otherHits, tile = memory.otherHits, tileKey(x, y, z)
 	local first = otherHits[other]
 	if first and first.tile == tile and now - first.at < BROKE_MS then
 		otherHits[other] = nil
@@ -122,23 +122,23 @@ end
 
 --- Notes the player's own hit from its noise, and returns whether it was one. A multiplayer client only
 --- hears its own hit this way, which can come after the window it broke.
-function Listening.noteOwnHitNoise(player, now, x, y, z, radius, volume, source)
+function Listening.noteOwnHitNoise(memory, player, now, x, y, z, radius, volume, source)
 	if source ~= player or not isHit(radius, volume) then return false end
-	rememberHit(now, x, y, z)
+	rememberHit(memory, now, x, y, z)
 	return true
 end
 
 --- What to show for a sound the game reports: its record and the listening pass it was judged in, or
 --- nil. Reports arrive while other code runs, which can change an option or a trait just before, so
 --- each one is a pass of its own.
-function Listening.report(player, now, x, y, z, radius, volume, source)
+function Listening.report(memory, player, now, x, y, z, radius, volume, source)
 	if source and (source == player or source == player:getVehicle()) then return nil end
 	-- Noted before any filter.
 	local hit, gaveWay = nil, false
 	if isHit(radius, volume) and isOtherPlayer(player, source) then
-		hit, gaveWay = noteOtherHit(now, source, x, y, z)
+		hit, gaveWay = noteOtherHit(memory, now, source, x, y, z)
 	end
-	local pass = Filtering.newPass(player, now)
+	local pass = Filtering.newPass(memory, player, now)
 	if not pass then return nil end
 
 	local record
@@ -151,11 +151,10 @@ function Listening.report(player, now, x, y, z, radius, volume, source)
 			local opening = Classifying.possibleBreak(x, y, z)
 			if Filtering.passes(pass, opening) and Classifying.settle(opening) then hit.opening = opening end
 		end
-		record = Classifying.reportRecord(player, now, x, y, z, radius, volume, source,
-			source ~= nil and ringing[source] ~= nil)
+		record = Classifying.reportRecord(pass, x, y, z, radius, volume, source)
 	end
 	if not record or not admit(pass, record) then return nil end
-	if record.group == "breach" and not source and not record.byZombie and isOwnBreak(now, x, y, z) then return nil end
+	if record.group == "breach" and not source and not record.byZombie and isOwnBreak(memory, now, x, y, z) then return nil end
 	return record, pass
 end
 
@@ -168,9 +167,10 @@ local function isSounding(character) return not character:getEmitter():isClear()
 --- through every item the game is updating, so it runs once a second. A living zombie only carries
 --- items if it was once a player or a mod gave it some.
 local function scanAlarms(pass)
-	if lastAlarmScan and pass.now - lastAlarmScan < SCAN_MS then return end
-	lastAlarmScan = pass.now
-	ringing, alarms = {}, {}
+	local memory = pass.memory
+	if memory.lastAlarmScan and pass.now - memory.lastAlarmScan < SCAN_MS then return end
+	memory.lastAlarmScan = pass.now
+	memory.ringing, memory.alarms = {}, {}
 	local zombiesOn = Filtering.isGroupOn(pass, "zombie")
 	local items = getCell():getProcessItems()
 	for i = 0, items:size() - 1 do
@@ -179,9 +179,9 @@ local function scanAlarms(pass)
 			local container = item:getOutermostContainer()
 			local owner = container and container:getParent()
 			if zombiesOn and owner and instanceof(owner, "IsoZombie") and not Classifying.isNpcBody(owner) then
-				ringing[owner] = Classifying.alarmReach(item:getAlarmSound())
+				memory.ringing[owner] = Classifying.alarmReach(item:getAlarmSound())
 			elseif not item:isInLocalPlayerInventory() then
-				table.insert(alarms, item)
+				table.insert(memory.alarms, item)
 			end
 		end
 	end
@@ -203,7 +203,7 @@ local function listenForZombies(pass, heard)
 	local list = getCell():getZombieList()
 	for i = 0, list:size() - 1 do
 		local zombie = list:get(i)
-		local alarm = ringing[zombie]
+		local alarm = pass.memory.ringing[zombie]
 		if Filtering.isWithin(pass, zombie:getX(), zombie:getY(), alarm and alarm.open or ALERT_REACH.open)
 				and not zombie:isDead() and (alarm or isSounding(zombie)) then
 			if Classifying.isNpcBody(zombie) then add(heard, pass, personRecord(zombie))
@@ -267,20 +267,21 @@ end
 
 --- Finding generators means going through every active object, so it runs once a second.
 local function scanGenerators(pass)
-	if lastGeneratorScan and pass.now - lastGeneratorScan < SCAN_MS then return end
-	lastGeneratorScan = pass.now
-	generators = {}
+	local memory = pass.memory
+	if memory.lastGeneratorScan and pass.now - memory.lastGeneratorScan < SCAN_MS then return end
+	memory.lastGeneratorScan = pass.now
+	memory.generators = {}
 	local list = getCell():getProcessIsoObjects()
 	for i = 0, list:size() - 1 do
 		local object = list:get(i)
-		if instanceof(object, "IsoGenerator") then table.insert(generators, object) end
+		if instanceof(object, "IsoGenerator") then table.insert(memory.generators, object) end
 	end
 end
 
 local function listenForMachines(pass, heard)
 	if not Filtering.isGroupOn(pass, "machine") then return end
 	scanGenerators(pass)
-	for _, generator in ipairs(generators) do
+	for _, generator in ipairs(pass.memory.generators) do
 		local square = generator:getSquare()
 		if square and generator:isActivated() then
 			add(heard, pass, Classifying.newRecord("machine", "machine", generator, square:getX() + 0.5,
@@ -292,7 +293,7 @@ end
 --- TVs and radios, including the ones in parked cars, and ringing watches and clocks.
 local function listenForDevices(pass, heard)
 	if not Filtering.isGroupOn(pass, "device") then return end
-	for _, item in ipairs(alarms) do
+	for _, item in ipairs(pass.memory.alarms) do
 		local square = item:getAlarmSquare()
 		if square and item:isRinging() then
 			add(heard, pass, Classifying.newRecord("device", nil, item, square:getX() + 0.5, square:getY() + 0.5,
@@ -325,8 +326,8 @@ end
 
 --- Records of everything playing within earshot, and the listening pass they were judged in. Returns
 --- nil when the player hears nothing at all.
-function Listening.poll(player, now)
-	local pass = Filtering.newPass(player, now)
+function Listening.poll(memory, player, now)
+	local pass = Filtering.newPass(memory, player, now)
 	if not pass then return nil end
 	local heard = {}
 	scanAlarms(pass)

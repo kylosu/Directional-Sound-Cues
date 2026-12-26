@@ -80,12 +80,7 @@ local HUNTING_STATES = {
 -- Set by NPC mods on the zombie bodies they use for people.
 local NPC_VARIABLES = { "SurvivorNPC", "Bandit", "DTNPC" }
 
-local repeated = {}          -- when each tile last made a noise that an alarm would repeat
-
 local Classifying = {}
-
---- Forgets everything, for a new game.
-function Classifying.reset() repeated = {} end
 
 ------------------------------------------------------------------ records
 
@@ -264,20 +259,21 @@ local function isJukeboxAt(x, y, z)
 end
 
 --- Whether this tile made the same noise a moment ago. Older tiles are forgotten.
-local function isRepeat(now, x, y, z)
+local function isRepeat(pass, x, y, z)
+	local memory, now = pass.memory, pass.now
 	local tile = x .. "," .. y .. "," .. z
 	local recent = {}
-	for other, at in pairs(repeated) do
+	for other, at in pairs(memory.repeated) do
 		if now - at < REPEAT_MS then recent[other] = at end
 	end
 	local again = recent[tile] ~= nil
 	recent[tile] = now
-	repeated = recent
+	memory.repeated = recent
 	return again
 end
 
 --- Sorts a noise without a source.
-local function sourcelessRecord(player, now, x, y, z, radius, volume)
+local function sourcelessRecord(pass, x, y, z, radius, volume)
 	local known = SOURCELESS[radius] and SOURCELESS[radius][volume]
 	if known then
 		if known.group == "breach" then return Classifying.possibleBreak(x, y, z) end
@@ -288,9 +284,9 @@ local function sourcelessRecord(player, now, x, y, z, radius, volume)
 		end
 		local icon, stands = known.icon, true
 		-- Asked before any filter, so that an alarm is known for one as soon as it can show.
-		if known.repeatIcon and isRepeat(now, x, y, z) then icon = known.repeatIcon end
+		if known.repeatIcon and isRepeat(pass, x, y, z) then icon = known.repeatIcon end
 		if known.stands == "vehicle" then
-			local vehicle = vehicleAt(player, x, y, z)
+			local vehicle = vehicleAt(pass.player, x, y, z)
 			if vehicle == "own" then return nil end
 			stands = vehicle == "other"
 		elseif known.stands == "jukebox" then stands = isJukeboxAt(x, y, z) end
@@ -354,10 +350,12 @@ local function characterRecord(source, radius, isRinging)
 end
 
 --- The record for a sound the game reports, or nil when it should have no cue from here.
-function Classifying.reportRecord(player, now, x, y, z, radius, volume, source, isRinging)
-	if not source then return sourcelessRecord(player, now, x, y, z, radius, volume) end
-	if instanceof(source, "IsoGameCharacter") then return characterRecord(source, radius, isRinging) end
-	local group, icon = classifyObject(player, source, x, y, z, radius)
+function Classifying.reportRecord(pass, x, y, z, radius, volume, source)
+	if not source then return sourcelessRecord(pass, x, y, z, radius, volume) end
+	if instanceof(source, "IsoGameCharacter") then
+		return characterRecord(source, radius, pass.memory.ringing[source] ~= nil)
+	end
+	local group, icon = classifyObject(pass.player, source, x, y, z, radius)
 	return group and newTileRecord(group, icon, source, x, y, z, radius) or nil
 end
 

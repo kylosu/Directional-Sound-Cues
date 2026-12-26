@@ -15,10 +15,11 @@ local ALERT_ONLY, NO_ZOMBIES = 2, 3 -- choices of the zombie option
 local Filtering = {}
 
 --- Starts a listening pass: the options and hearing that everything heard in it is judged by. A
---- report is a pass of its own. Returns nil when the player hears nothing.
-function Filtering.newPass(player, now)
+--- report is a pass of its own. `memory` is what Listening remembers for this player. Returns nil when
+--- the player hears nothing.
+function Filtering.newPass(memory, player, now)
 	if player:hasTrait(CharacterTrait.DEAF) then return nil end
-	return { player = player, now = now, options = Options.read(),
+	return { player = player, now = now, memory = memory, options = Options.read(),
 		isHardOfHearing = player:hasTrait(CharacterTrait.HARD_OF_HEARING),
 		isKeen = player:hasTrait(CharacterTrait.KEEN_HEARING) }
 end

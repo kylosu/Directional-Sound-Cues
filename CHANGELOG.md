@@ -7,6 +7,7 @@
 ### Internal
 
 - Split the code that finds, sorts and filters sounds out of the main file. Every sound now goes through the same option, hearing and distance checks.
+- Split keeping track of cues from drawing them. The mod now listens and times cues on game ticks, even while the interface is hidden, and keeps them separately for each player. Only the first player gets cues, as before.
 
 ## 0.2.0 - 2026-12-26
 

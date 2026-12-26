@@ -1014,8 +1014,14 @@ ZomboidDevTests.batch {
 				function(c)
 					local player = getPlayer()
 					player:faceLocationF(player:getX() + 10, player:getY())
-					c.state.seen, c.state.unseen = stillZombie(6, 0), stillZombie(-6, 0)
-					return Wait.seconds(1.5)
+					local seen, unseen = stillZombie(6, 0), stillZombie(-6, 0)
+					c.state.seen, c.state.unseen = seen, unseen
+					-- The game works out what the player sees in its own time.
+					return Wait.untilTrue(function()
+						local front, back = seen:getCurrentSquare(), unseen:getCurrentSquare()
+						return front ~= nil and back ~= nil and seen:isOnScreen() and unseen:isOnScreen()
+							and front:isCanSee(0) and not back:isCanSee(0)
+					end, 10)
 				end,
 				function(c)
 					local seen, unseen = c.state.seen, c.state.unseen
