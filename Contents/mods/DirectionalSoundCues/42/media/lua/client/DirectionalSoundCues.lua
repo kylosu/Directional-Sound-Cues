@@ -326,7 +326,8 @@ local function hear(player, x, y, z, distance, source, kind)
 		if kind.round then cue.mark, cue.hunting = kind.mark, kind.hunting
 		else cue.mark, cue.hunting = strongerMark(kind.mark, cue.mark), kind.hunting or cue.hunting end
 		cue.group, cue.icon, cue.calm, cue.round = kind.group, kind.icon, kind.calm, kind.round
-		cue.byZombie = kind.byZombie
+		-- A cue that took over a live one stands for an earlier break too.
+		cue.byZombie, cue.shared = kind.byZombie, live
 		return
 	end
 	if not makeRoom(distance, kind.group) then return end
@@ -438,7 +439,7 @@ end
 local function onOwnHitNoise(x, y, z)
 	rememberHit(x, y, z)
 	for _, cue in ipairs(cues) do
-		if cue.group == "breach" and not cue.byZombie and clock - cue.heardAt < HIT_MS
+		if cue.group == "breach" and not cue.byZombie and not cue.shared and clock - cue.heardAt < HIT_MS
 				and math.floor(cue.x) == x and math.floor(cue.y) == y and cue.z == z then
 			cue.dropped = true
 		end

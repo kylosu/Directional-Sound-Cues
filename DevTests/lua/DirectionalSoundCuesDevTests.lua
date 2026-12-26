@@ -1560,6 +1560,7 @@ ZomboidDevTests.batch {
 				function(c)
 					countBreaks(c)
 					c.state.mine, c.state.banged = build("window", 8, 0), build("window", 0, 8)
+					c.state.elsewhere = build("window", 14, 0)
 					c.state.zombie = stillZombie(1, 8)
 					return Wait.seconds(0.5)
 				end,
@@ -1582,6 +1583,20 @@ ZomboidDevTests.batch {
 				function(c)
 					expectGlass(c, c.state.banged, "unless a zombie was banging there")
 					c.state.zombie:setThumpTarget(nil)
+					return untilBlank(c, function() return icons(c) == 0 end)
+				end,
+				-- Someone else breaks a window, then the player one in front of it.
+				function(c)
+					noiseOn(c.state.elsewhere, 10, 20)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					noiseOn(c.state.mine, 10, 20)
+					noiseOn(c.state.mine, 20, 20, getPlayer())
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("glass", iconNames(c), "a break already showing stays when the player's own shares its icon")
 				end,
 			},
 		},
