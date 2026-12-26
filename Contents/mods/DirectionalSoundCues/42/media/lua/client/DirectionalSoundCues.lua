@@ -95,14 +95,27 @@ local PULSE_MS = 450
 local BREACH_HOLD_MS = 5000  -- a window or door giving way stays longer, and pulses more than once
 local BREACH_PULSES = 3
 
--- How far the game says a noise carries. Nothing else names the ones that come without a source.
-local DISTANT_GUNFIGHT_RADIUS = 600
-local HELICOPTER_RADIUS = 500
-local THUNDER_RADIUS = 5000
+-- Nothing names the noises that come without a source, so they are told apart by how far they carry
+-- and how loud they are, keyed radius then volume. On a multiplayer client, the game keeps a source
+-- only when it is a character, so alarms, vehicles and jukeboxes arrive this way too.
+-- `stands` is what makes the noise: when the tile is loaded, it has to be there.
+local SOURCELESS = {
+	-- A house alarm repeats from one tile. A distant gunfight, with the same values, happens once.
+	[600] = { [600] = { group = "danger", icon = "gun", repeatIcon = "alarm" } },
+	[500] = { [500] = { group = "danger", icon = "helicopter" } },
+	[150] = { [150] = { group = "danger", icon = "vehicle", stands = "vehicle" } }, -- horns and car alarms
+	[100] = { [60] = { group = "danger", icon = "vehicle", stands = "vehicle" } }, -- sirens
+	[70] = { [70] = { group = "machine", icon = "machine", stands = "jukebox" } },
+	[10] = { [20] = { group = "breach" } }, -- a window, door or wall giving way
+	[5000] = { [5000] = { group = "everyday", icon = "noise" } }, -- thunder
+	[7] = { [3] = { group = "device" } }, -- ringing watches and clocks
+	[15] = { [3] = { group = "device" } },
+}
 local LOUD_RADIUS = 50       -- doors, footsteps, coughs and falling trees are all below this
-local BREAK_RADIUS, BREAK_VOLUME = 10, 20 -- a window, door or wall giving way
-local ALARM_RADII, ALARM_VOLUME = { [7] = true, [15] = true }, 3 -- ringing watches and clocks
 local VEHICLE_ALERT_RADIUS = 100 -- sirens, horns and alarms
+local REPEAT_MS = 2000       -- an alarm sounds again well within this
+-- A vehicle's noises come from the tile at its centre. A moving one may have left it by a few tiles.
+local OWN_VEHICLE_TILES, OTHER_VEHICLE_TILES = 3, 2
 
 -- Set by NPC mods on the zombie bodies they use for people.
 local NPC_VARIABLES = { "SurvivorNPC", "Bandit", "DTNPC" }
@@ -111,6 +124,7 @@ local options = nil
 local clock = 0              -- real milliseconds, stopped while the game is paused
 local lastTick = nil
 local cues = {}
+local repeated = {}          -- when each tile last made a noise that an alarm would repeat
 local round = 0              -- counts listenForZombies passes
 local lastListen = 0
 local generators = {}
@@ -417,15 +431,75 @@ local function classifyBreak(x, y, z)
 	return opening == "window" and "glass" or opening or "loud", false
 end
 
---- Sorts a noise without a source by how far it carries.
-local function classifyUnknown(x, y, z, radius, volume)
-	if radius == BREAK_RADIUS and volume == BREAK_VOLUME then
-		local icon, byZombie = classifyBreak(x, y, z)
-		return "breach", icon, byZombie
+local function isWithinTiles(vehicle, x, y, tiles)
+	return math.abs(math.floor(vehicle:getX()) - x) <= tiles and math.abs(math.floor(vehicle:getY()) - y) <= tiles
+end
+
+--- Whether a vehicle noise on this tile is the player's own, another vehicle's, or neither: returns
+--- "own", "other" or nil. A tile that isn't loaded can't be looked at, so it counts as another's.
+local function vehicleAt(player, x, y, z)
+	local square = getCell():getGridSquare(x, y, z)
+	local own = player:getVehicle()
+	local there = square and square:getVehicleContainer()
+	if there and there ~= own then return "other" end
+	if own and isWithinTiles(own, x, y, OWN_VEHICLE_TILES) then return "own" end
+	if not square then return "other" end
+	for dx = -OTHER_VEHICLE_TILES, OTHER_VEHICLE_TILES do
+		for dy = -OTHER_VEHICLE_TILES, OTHER_VEHICLE_TILES do
+			local beside = getCell():getGridSquare(x + dx, y + dy, z)
+			local vehicle = beside and beside:getVehicleContainer()
+			if vehicle and vehicle ~= own then return "other" end
+		end
 	end
-	if radius >= THUNDER_RADIUS then return "everyday", "noise" end
-	if radius == DISTANT_GUNFIGHT_RADIUS then return "danger", "gun" end
-	if radius == HELICOPTER_RADIUS then return "danger", "helicopter" end
+	return nil
+end
+
+local function isJukeboxAt(x, y, z)
+	local square = getCell():getGridSquare(x, y, z)
+	if not square then return true end
+	local objects = square:getObjects()
+	for i = 0, objects:size() - 1 do
+		if instanceof(objects:get(i), "IsoJukebox") then return true end
+	end
+	return false
+end
+
+--- Whether this tile made the same noise a moment ago. Older tiles are forgotten.
+local function isRepeat(x, y, z)
+	local tile = x .. "," .. y .. "," .. z
+	local recent = {}
+	for other, at in pairs(repeated) do
+		if clock - at < REPEAT_MS then recent[other] = at end
+	end
+	local again = recent[tile] ~= nil
+	recent[tile] = clock
+	repeated = recent
+	return again
+end
+
+--- Sorts a noise without a source.
+local function classifyUnknown(player, x, y, z, radius, volume)
+	local known = SOURCELESS[radius] and SOURCELESS[radius][volume]
+	if known then
+		if known.group == "breach" then
+			local icon, byZombie = classifyBreak(x, y, z)
+			return "breach", icon, byZombie
+		end
+		if known.group == "device" then
+			-- scanAlarms finds these, except in multiplayer, where only the server updates items.
+			if isClient() then return "device" end
+			return nil
+		end
+		if known.repeatIcon and isRepeat(x, y, z) then return known.group, known.repeatIcon end
+		if known.stands == "vehicle" then
+			local vehicle = vehicleAt(player, x, y, z)
+			if vehicle == "own" then return nil end
+			if vehicle == "other" then return known.group, known.icon end
+		elseif known.stands ~= "jukebox" or isJukeboxAt(x, y, z) then
+			return known.group, known.icon
+		end
+		-- What should have made it isn't there, so sort it like any other noise.
+	end
 	local npc = radius >= 20 and npcOnTile(x, y, z)
 	if npc then
 		-- The player can already see who is shooting.
@@ -433,18 +507,13 @@ local function classifyUnknown(x, y, z, radius, volume)
 		return "danger", "gun"
 	end
 	if radius >= LOUD_RADIUS then return "danger", "loud" end
-	if volume == ALARM_VOLUME and ALARM_RADII[radius] then
-		-- scanAlarms finds these, except in multiplayer, where only the server updates items.
-		if isClient() then return "device" end
-		return nil
-	end
 	return "everyday", "noise"
 end
 
 --- The group and icon for a world sound, or nil when it should have no cue from here. For something
 --- giving way, also whether a zombie broke it.
 local function classify(player, source, x, y, z, radius, volume)
-	if not source then return classifyUnknown(x, y, z, radius, volume) end
+	if not source then return classifyUnknown(player, x, y, z, radius, volume) end
 	if source == player or source == player:getVehicle() then return nil end
 	-- listenForMachines follows these for as long as they play.
 	if instanceof(source, "IsoGenerator") or instanceof(source, "IsoWaveSignal") then return nil end
@@ -463,6 +532,11 @@ local function classify(player, source, x, y, z, radius, volume)
 		return "everyday", "vehicle"
 	end
 	if instanceof(source, "IsoJukebox") or isLaundry(source) then return "machine", "machine" end
+	-- A car alarm's first noise comes from the alarm itself, which Lua has no type for either.
+	if string.find(tostring(source), "VehicleAlarm", 1, true) then
+		if vehicleAt(player, x, y, z) == "own" then return nil end
+		return "danger", "vehicle"
+	end
 	if string.find(tostring(source), "iso.Alarm", 1, true) then return "danger", "alarm" end
 	if radius >= LOUD_RADIUS then return "danger", "loud" end
 	return "everyday", "noise"
@@ -963,6 +1037,7 @@ local function start()
 	end
 	artLoaded = false
 	cues, generators, lastGeneratorScan = {}, {}, nil
+	repeated = {}
 	ringing, alarms, lastAlarmScan = {}, {}, nil
 	if overlay then overlay:removeFromUIManager() end
 	overlay = Overlay:new(0, 0, 1, 1)

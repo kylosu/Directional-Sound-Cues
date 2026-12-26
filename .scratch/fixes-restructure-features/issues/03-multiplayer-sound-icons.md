@@ -4,19 +4,19 @@
 
 **Blocked by:** 01 (Commit the current batch)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** sonnet
 
 **Spec:** `.scratch/fixes-restructure-features/spec.md`
 
-- [ ] A sourceless house alarm shows the alarm icon once it repeats from the same tile
-- [ ] A single sourceless distant gunfight keeps its gun icon
-- [ ] Sourceless horns, car alarms and sirens show the vehicle icon
-- [ ] A sourceless jukebox counts as a machine and follows the machine option
-- [ ] A sourceless horn or siren from the player's own vehicle shows nothing
-- [ ] What stands on the tile is used as confirmation when the tile is loaded
-- [ ] The rules also run in single-player, so tests can imitate the sounds
-- [ ] Tests imitate the alarm, gunfight, horn, siren and jukebox
-- [ ] The existing real horn, gunfight and house alarm cases still pass
-- [ ] The changelog lists the fix without claiming it was tested on a server
+- [x] A sourceless house alarm shows the alarm icon once it repeats from the same tile
+- [x] A single sourceless distant gunfight keeps its gun icon
+- [x] Sourceless horns, car alarms and sirens show the vehicle icon
+- [x] A sourceless jukebox counts as a machine and follows the machine option
+- [x] A sourceless horn or siren from the player's own vehicle shows nothing
+- [x] What stands on the tile is used as confirmation when the tile is loaded
+- [x] The rules also run in single-player, so tests can imitate the sounds
+- [x] Tests imitate the alarm, gunfight, horn, siren and jukebox
+- [x] The existing real horn, gunfight and house alarm cases still pass
+- [x] The changelog lists the fix without claiming it was tested on a server

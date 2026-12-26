@@ -27,6 +27,10 @@
 
 - Fixed old sounds appearing as new ones when you bring back a hidden interface.
 - Fixed zombies breaking a window or door right beside you without showing an icon.
+- Fixed house alarms showing as gunshots in multiplayer. The icon can start as a gun and turns into an alarm when the sound repeats.
+- Fixed horns, car alarms and sirens showing as other loud noises in multiplayer, and jukeboxes not counting as machines. Your own vehicle's horn and siren get no icon.
+- Fixed car alarms showing as other loud noises as they start. Your own vehicle's alarm gets no icon.
+- Note that none of the multiplayer fixes have been tested on a server.
 
 ## 0.1.0 - 2026-12-25
 

@@ -1108,3 +1108,246 @@ ZomboidDevTests.batch {
 		},
 	},
 }
+
+------------------------------------------------------------------ sounds without a source
+
+--- Imitates a sound the way a multiplayer client gets it, without a source, on a tile offset.
+local function report(dx, dy, radius, volume)
+	local player = getPlayer()
+	addSound(nil, math.floor(player:getX()) + dx, math.floor(player:getY()) + dy, math.floor(player:getZ()),
+		radius, volume)
+end
+
+--- A sourceless sound on the tile at a vehicle's centre, where a vehicle's own sounds come from.
+local function reportAt(car, radius, volume)
+	addSound(nil, math.floor(car:getX()), math.floor(car:getY()), math.floor(car:getZ()), radius, volume)
+end
+
+local function parkedCar()
+	local car = searchAround(8, 20, function(square)
+		if not square:isOutside() or not square:isFree(false) then return nil end
+		return addVehicleDebug("Base.CarNormal", IsoDirections.E, nil, square)
+	end)
+	assert(car, "no room for a car nearby")
+	Kit.onCleanup(function() car:permanentlyRemove() end)
+	return car
+end
+
+local function jukebox(dx, dy)
+	local square = squareAt(dx, dy)
+	return addObject(square, IsoJukebox.new(getCell(), square, getSprite("recreational_01_0")))
+end
+
+--- Waits a step and then checks which icons are showing.
+local function expectIcons(expected, text)
+	return function(c) c:equal(expected, iconNames(c), text) end
+end
+
+ZomboidDevTests.batch {
+	id = "sourceless",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{
+			-- Gunfights are imitated far enough out that their tiles aren't loaded, like real ones.
+			id = "sourceless.gunfights-stay-guns",
+			steps = {
+				watch,
+				function()
+					report(300, 0, 600, 600)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("gun", iconNames(c), "a single report is a gun")
+					-- The nearer one second, so it takes over the cue the farther one is using.
+					report(280, 0, 600, 600)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("gun", iconNames(c), "two gunfights in one direction are not an alarm")
+					-- Long enough for the first tile to be forgotten.
+					return Wait.seconds(2)
+				end,
+				function()
+					report(300, 0, 600, 600)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("gun", "the same tile again after a while is a gun"),
+			},
+		},
+		{
+			id = "sourceless.house-alarm",
+			steps = {
+				watch,
+				function()
+					report(0, 300, 600, 600)
+					return Wait.ticks(2)
+				end,
+				function(c)
+					report(0, 300, 600, 600)
+					return Wait.seconds(0.3)
+				end,
+				function(c)
+					c:equal("alarm", iconNames(c), "a repeat from the same tile turns the gun into an alarm")
+					report(300, 0, 600, 600)
+					report(0, 300, 600, 600)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("alarm,gun", "a gunfight elsewhere doesn't interrupt it"),
+			},
+		},
+		{
+			id = "sourceless.vehicles",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.car = parkedCar()
+					return Wait.seconds(1)
+				end,
+				function(c)
+					reportAt(c.state.car, 150, 150)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("vehicle", iconNames(c), "a horn or car alarm on a car's tile is a vehicle")
+					return untilBlank(c)
+				end,
+				function(c)
+					reportAt(c.state.car, 100, 60)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("vehicle", iconNames(c), "so is a siren")
+					return untilBlank(c)
+				end,
+				function()
+					report(8, -8, 150, 150)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("loud", iconNames(c), "with no vehicle on a loaded tile it is only a loud noise")
+					return untilBlank(c)
+				end,
+				function(c)
+					c:check(squareAt(-120, 0) == nil, "setup: the far tile isn't loaded")
+					report(-120, 0, 150, 150)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("vehicle", "on a tile that isn't loaded, radius and volume decide"),
+			},
+		},
+		{
+			id = "sourceless.own-vehicle",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.car = parkedCar()
+					return Wait.seconds(1)
+				end,
+				-- Three tiles from the car's centre, as for one that has moved on since it made the sound.
+				function(c)
+					report(math.floor(c.state.car:getX()) - math.floor(getPlayer():getX()) - 3,
+						math.floor(c.state.car:getY()) - math.floor(getPlayer():getY()), 100, 60)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(1, icons(c), "setup: it is heard while the player is on foot")
+					return untilBlank(c)
+				end,
+				function(c)
+					local car, player = c.state.car, getPlayer()
+					Kit.onCleanup(function() car:exit(player) end)
+					car:enter(0, player)
+					car:setCharacterPosition(player, 0, "inside")
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					local car = c.state.car
+					c:check(getPlayer():getVehicle() == car, "setup: the player is in the car")
+					local x, y, z = math.floor(car:getX()) - 3, math.floor(car:getY()), math.floor(car:getZ())
+					addSound(nil, x, y, z, 100, 60)
+					addSound(nil, x, y, z, 150, 150)
+					car:onAlarmStart()
+					car:onAlarmStop()
+					return Wait.seconds(0.6)
+				end,
+				function(c) c:check(isBlank(c), "the player's own vehicle gets no icon") end,
+			},
+		},
+		{
+			id = "sourceless.real-car-alarm",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.car = parkedCar()
+					return Wait.seconds(1)
+				end,
+				function(c)
+					hearReal(c, function(radius) return radius == 150 end)
+					-- Only the alarm's first report, whose source is the alarm and not the car.
+					c.state.car:onAlarmStart()
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c.state.car:onAlarmStop()
+					checkRealIcon(c, "vehicle")
+				end,
+			},
+		},
+		{
+			id = "sourceless.jukebox",
+			steps = {
+				watch,
+				openGround,
+				function()
+					jukebox(6, 0)
+					report(6, 0, 70, 70)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "a jukebox shows nothing with the machine option off")
+					setOption("machines", true)
+					report(6, 0, 70, 70)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("machine", iconNames(c), "it gets a machine icon once the option is on")
+					return untilBlank(c)
+				end,
+				function()
+					report(0, 8, 70, 70)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("loud", "with no jukebox on a loaded tile it is only a loud noise"),
+			},
+		},
+		{
+			-- NPC mods can fire guns that carry exactly as far as a horn or a jukebox.
+			id = "sourceless.npc-gunshot",
+			steps = {
+				watch,
+				function(c)
+					c.state.body = stillZombie(25, -25)
+					c.state.body:setVariable("SurvivorNPC", true)
+					return Wait.seconds(1)
+				end,
+				function(c)
+					c:check(not c.state.body:isOnScreen(), "setup: the NPC is off screen")
+					soundAt(c.state.body, 70, nil)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("gun", iconNames(c), "a 70 shot from an NPC gets a gun icon")
+					return untilBlank(c)
+				end,
+				function(c)
+					soundAt(c.state.body, 150, nil)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("gun", "and so does a 150 one"),
+			},
+		},
+	},
+}
