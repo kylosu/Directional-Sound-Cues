@@ -930,6 +930,83 @@ ZomboidDevTests.batch {
 			},
 		},
 		{
+			-- Calm zombies stand past the 18 tiles a calm voice carries, so only the reported noise can
+			-- draw them.
+			id = "features.reported-calm",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.calm, c.state.hunting = stillZombie(23, 0), huntingZombie(-23, 0)
+					return Wait.ticks(10)
+				end,
+				function(c)
+					groan(c.state.calm)
+					groan(c.state.hunting)
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					c:check(c.state.calm:getTarget() == nil, "setup: the calm zombie has no target")
+					c:equal("idle", c.state.calm:getActionStateName(), "setup: it is idle")
+					local calm = cueAt(c.state.shown.arcs, c.state.calm)
+					local hunting = cueAt(c.state.shown.arcs, c.state.hunting)
+					if not c:check(calm ~= nil and hunting ~= nil, "all zombies shown: both reports get an arc") then return end
+					c:evidence("calmAlpha", calm.alpha)
+					c:evidence("huntingAlpha", hunting.alpha)
+					c:equal("smooth", calm.kind, "the calm one is smooth")
+					c:check(calm.alpha < hunting.alpha * 0.8, "and fainter than an equally distant hunting one")
+					setOption("zombieVoices", 2)
+					return untilBlank(c)
+				end,
+				function(c)
+					c.state.banging = thumpingZombie(0, 6, build("shelves", 0, 6))
+					return Wait.untilTrue(function() return c.state.banging:getActionStateName() == "thump" end, 10)
+				end,
+				function(c)
+					groan(c.state.calm)
+					groan(c.state.hunting)
+					groan(c.state.banging)
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					c:check(cueAt(c.state.shown.arcs, c.state.calm) == nil, "alert only: a calm zombie's report shows nothing")
+					local hunting = cueAt(c.state.shown.arcs, c.state.hunting)
+					c:equal("claw", hunting and hunting.kind, "a hunting zombie's report still shows claw marks")
+					local banging = cueAt(c.state.shown.arcs, c.state.banging)
+					c:equal("bang", banging and banging.mark, "a banging zombie still shows with its mark")
+				end,
+			},
+		},
+		{
+			-- Both are too far to be heard by their voices, so nothing repairs the arc afterwards.
+			id = "features.reported-calm-shares-hunter",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.hunting, c.state.calm = huntingZombie(34, 0), stillZombie(33, 0)
+					return Wait.ticks(10)
+				end,
+				function(c)
+					groan(c.state.hunting)
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					local arc = cueAt(c.state.shown.arcs, c.state.hunting)
+					if not c:check(arc ~= nil, "setup: the hunting zombie has an arc") then return end
+					c.state.before = arc.alpha
+					groan(c.state.calm)
+					return Wait.seconds(0.4)
+				end,
+				function(c)
+					local arc = cueAt(c.state.shown.arcs, c.state.hunting)
+					c:equal(1, arcs(c), "the two share one arc")
+					c:equal("claw", arc and arc.kind, "it keeps its claw marks")
+					c:near(c.state.before or 0, arc and arc.alpha or 0, 0.05, "and its strength")
+				end,
+			},
+		},
+		{
 			id = "features.hide-seen",
 			steps = {
 				watch,

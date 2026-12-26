@@ -327,7 +327,9 @@ local function hear(player, x, y, z, distance, source, kind)
 		-- Only a listening pass knows about every zombie that shares this arc, so only it clears these.
 		if kind.round then cue.mark, cue.hunting = kind.mark, kind.hunting
 		else cue.mark, cue.hunting = strongerMark(kind.mark, cue.mark), kind.hunting or cue.hunting end
-		cue.group, cue.icon, cue.calm, cue.round = kind.group, kind.icon, kind.calm, kind.round
+		cue.group, cue.icon, cue.round = kind.group, kind.icon, kind.round
+		-- A calm zombie's noise must not fade the arc it shares with a hunting one.
+		cue.calm = kind.calm and not cue.hunting
 		-- A cue that took over a live one stands for an earlier break too.
 		cue.byZombie, cue.shared = kind.byZombie, live
 		return
@@ -392,6 +394,12 @@ end
 local function isHunting(zombie)
 	local state = zombie:getActionStateName()
 	return state ~= "eatbody" and (zombie:getTarget() ~= nil or HUNTING_STATES[state] == true)
+end
+
+--- Whether a zombie is making only its everyday noises, which "Alert zombies only" leaves out. A
+--- ringing alarm draws attention like an alert one.
+local function isCalm(zombie)
+	return CALM_STATES[zombie:getActionStateName()] == true and not isHunting(zombie) and not ringing[zombie]
 end
 
 --- Laundry machines pass a helper object that Lua has no type for, so go by its class name.
@@ -661,6 +669,8 @@ local function onWorldSound(x, y, z, radius, volume, source)
 	if broken then group, icon, byZombie, source = "breach", broken.icon, broken.byZombie, nil
 	else group, icon, byZombie = classify(player, source, x, y, z, radius, volume) end
 	if not group or not isGroupOn(group) then return end
+	local calmZombie = group == "zombie" and isCalm(source)
+	if calmZombie and optionValue("zombieVoices") == 2 then return end
 	if group == "zombie" and isHiddenFromCues(player, source) then return end
 
 	-- Sounds report whole tiles. That is up to a tile out, enough to point the wrong way up close.
@@ -682,7 +692,8 @@ local function onWorldSound(x, y, z, radius, volume, source)
 	if distance >= radius then return end
 	if distance < OWN_NOISE_TILES and not isCharacter and not byZombie then return end
 	hear(player, x, y, z, distance, source,
-		{ group = group, icon = icon, calm = group ~= "zombie" and group ~= "breach" and group ~= "danger" and group ~= "device",
+		{ group = group, icon = icon,
+			calm = calmZombie or group ~= "zombie" and group ~= "breach" and group ~= "danger" and group ~= "device",
 			mark = group == "zombie" and markFor(source) or nil, byZombie = byZombie,
 			hunting = group == "zombie" and isHunting(source) })
 end
@@ -736,9 +747,7 @@ local function listenForZombies(player, heard)
 		if isWithin(player, x, y, alarm and alarm.open or ALERT_REACH.open) and not zombie:isDead()
 				and (alarm or not zombie:getEmitter():isClear()) then
 			local state = zombie:getActionStateName()
-			-- The alarm plays apart from the zombie's own sounds, and draws attention like an alert one.
-			local hunting = isHunting(zombie)
-			local calm = CALM_STATES[state] == true and not hunting and not alarm
+			local hunting, calm = isHunting(zombie), isCalm(zombie)
 			if isNpcBody(zombie) then
 				if people then
 					addHeard(heard, player, "person", zombie, x, y, zombie:getZ(),

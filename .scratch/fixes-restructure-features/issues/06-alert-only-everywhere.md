@@ -4,14 +4,14 @@
 
 **Blocked by:** 02 (Test the features that have no tests)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** sonnet
 
 **Spec:** `.scratch/fixes-restructure-features/spec.md`
 
-- [ ] With "Alert zombies only" on, a reported noise from a calm zombie shows nothing
-- [ ] With all zombies shown, a reported noise from a calm zombie keeps the fainter arc
-- [ ] Alert and hunting zombies show as before
-- [ ] Tests cover a reported noise from a calm zombie with the option on and off
-- [ ] The changelog lists the fix
+- [x] With "Alert zombies only" on, a reported noise from a calm zombie shows nothing
+- [x] With all zombies shown, a reported noise from a calm zombie keeps the fainter arc
+- [x] Alert and hunting zombies show as before
+- [x] Tests cover a reported noise from a calm zombie with the option on and off
+- [x] The changelog lists the fix
