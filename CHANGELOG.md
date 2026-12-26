@@ -2,6 +2,31 @@
 
 <!-- Agent read route: read only the newest relevant release; locate older versions by searching `^## ` headings. -->
 
+## Unreleased
+
+### Added
+
+- Added claw marks in place of the smooth arc for zombies that are chasing or attacking someone. In multiplayer, that can be another player. If zombies share an arc, one hunter gives it claw marks.
+- Added an option to hide arcs for zombies your character can see. Zombies behind you, behind walls or off screen keep theirs. It is off by default.
+- Added a window or door beside the arc of a zombie that is banging on one, with a plank across it if it is barricaded. A burst of lines means the zombie is banging on something else, such as a fence or wall.
+- Added a watch beside the arc of a zombie carrying a ringing alarm, such as a player who turned.
+- Added a rule for zombies that share an arc. The most urgent mark shows, in this order: window, door, barricaded window, barricaded door, burst, watch.
+- Added a broken door icon for doors that zombies break down. They used to get the loud noise icon.
+- Added a blurred blue soundwave that points at TVs, radios, and ringing watches and alarm clocks. It sits inside the zombie arcs, has its own option and is on by default.
+
+### Changed
+
+- Changed the icons for breaking windows and doors to stand out. They are always red unless you chose white cues, pulse three times, stay for at least 5 seconds, and take priority over gunshots and alarms.
+- Changed how far away you get an icon for something breaking, to match the game's audio. It was 20 tiles. Now it is up to 45 for windows and 35 for doors, and less through walls or with Hard of Hearing.
+- Changed zombies that are eating to count as calm. They get a fainter arc, and "Alert zombies only" hides them.
+- Marked Visual Sounds KA as incompatible, because running both mods shows two sets of cues.
+- Moved TVs and radios out of the machine icons, which now cover generators, jukeboxes and laundry machines.
+- Moved ringing watches and alarm clocks out of the everyday icons. They can now be heard from up to 60 tiles away instead of a few, to match the game's audio.
+
+### Fixed
+
+- Fixed zombies breaking a window or door right beside you without showing an icon.
+
 ## 0.1.0 - 2026-12-25
 
 ### Added

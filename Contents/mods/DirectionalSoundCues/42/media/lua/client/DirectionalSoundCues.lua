@@ -1,5 +1,6 @@
--- Shows zombies the player can hear as soft arcs around the character, and other sounds as small
--- icons near the edge of the screen.
+-- Shows zombies the player can hear as soft arcs around the character, or claw marks when they are
+-- hunting. TVs, radios and ringing watches show as soundwaves, and other sounds as small icons near
+-- the edge of the screen.
 -- Inspired by Sound Direction Indicator by Nolan Ritchie. Shares no code or art with it.
 
 require "ISUI/ISUIElement"
@@ -34,11 +35,21 @@ local EDGE_MARGIN = 120
 local BUTTON_BAR_GAP = 64    -- from the game's button bar to the middle of an icon
 local ICON_HALF = 23
 local ICON_ALPHA_NEAR, ICON_ALPHA_FAR = 1, 0.85
-local ICONS = { "gun", "alarm", "vehicle", "helicopter", "glass", "loud", "noise", "person", "animal", "machine" }
+local ICONS = { "gun", "alarm", "vehicle", "helicopter", "glass", "door", "loud", "noise", "person", "animal", "machine" }
 
 local COLOUR_NEAR = { 1.00, 0.36, 0.26 }
 local COLOUR_MID = { 1.00, 0.78, 0.42 }
 local COLOUR_FAR = { 0.86, 0.92, 1.00 }
+
+-- TVs, radios and ringing watches sit on a smaller ring, inside the zombies' one.
+local DEVICE_RING = 0.72
+local DEVICE_COLOUR = { 0.36, 0.78, 1.00 }
+local MAX_DEVICES = 3
+
+local MARK_HALF = 26         -- the brush-stroke picture beside a zombie's arc, with its empty border
+-- What a zombie is banging on, or a ringing alarm it carries. When zombies share an arc, the lowest
+-- number shows. Boards buy time, so an opening without them comes first.
+local MARK_RANK = { window = 1, door = 2, windowboarded = 3, doorboarded = 4, bang = 5, ring = 6 }
 
 local STRENGTH = { 0.6, 1.0, 1.5 }
 local SIZE = { 0.8, 1.0, 1.3, 1.6 }
@@ -52,19 +63,37 @@ local ALERT_REACH = { open = 30, behindWalls = 20, hardOfHearing = 8 }
 local GENERATOR_REACH = { open = 55, behindWalls = 40, hardOfHearing = 6 }
 local OTHER_ANIMAL_REACH = { open = 25, behindWalls = 15, hardOfHearing = 5 } -- animals from mods
 local PERSON_REACH = { open = 21, behindWalls = 15, hardOfHearing = 5 }
+-- Ringing watches and clocks, by the name of their alarm sound. Zombies only notice them from a few
+-- tiles away, but people hear them from much farther.
+local ALARM_REACH = {
+	WatchAlarmLoop = { open = 50, behindWalls = 34, hardOfHearing = 4 },
+	PocketWatchRinging = { open = 44, behindWalls = 24, hardOfHearing = 3 },
+	AlarmClockRingingLoop = { open = 60, behindWalls = 46, hardOfHearing = 5 },
+}
+-- A window, or a door or anything else, giving way.
+local GLASS_REACH = { open = 45, behindWalls = 38, hardOfHearing = 34 }
+local BREAK_REACH = { open = 35, behindWalls = 32, hardOfHearing = 8 }
 local ANIMAL_TILES = 85      -- no animal call carries farther
 local RADIO_TILES = 16       -- the game stops playing radios and TVs beyond this
-local CALM_LEVEL = 0.65      -- calm zombies and harmless sounds get fainter cues
+local CALM_LEVEL = 0.65      -- calm zombies and harmless sounds get fainter cues, but thin soundwaves need full strength
 local CALM_STATES = {
 	["idle"] = true, ["walktoward"] = true, ["walktoward-network"] = true, ["pathfind"] = true,
-	["sitting"] = true, ["onground"] = true, ["face-target"] = true,
+	["sitting"] = true, ["onground"] = true, ["face-target"] = true, ["eatbody"] = true,
 }
+local HUNTING_STATES = {
+	["lunge"] = true, ["lunge-network"] = true, ["attack"] = true, ["attack-network"] = true,
+	["attackvehicle"] = true, ["attackvehicle-network"] = true,
+	["fakedead-attack"] = true, ["fakedead-attack-network"] = true,
+}
+local CLAW_LENGTH = 50       -- how far claw marks reach past the ring, in texture pixels
 
 -- Groups with an icon at the edge of the screen. A lower rank wins when there isn't room for both.
-local EDGE_RANK = { danger = 1, person = 2, animal = 3, machine = 4, everyday = 5 }
+local EDGE_RANK = { breach = 1, danger = 2, person = 3, animal = 4, machine = 5, everyday = 6 }
 local MAX_ICONS = 3
 local ICON_HOLD_MS = 2500    -- long enough to notice and look at
 local PULSE_MS = 450
+local BREACH_HOLD_MS = 5000  -- a window or door giving way stays longer, and pulses more than once
+local BREACH_PULSES = 3
 
 -- How far the game says a noise carries. Nothing else names the ones that come without a source.
 local DISTANT_GUNFIGHT_RADIUS = 600
@@ -72,6 +101,7 @@ local HELICOPTER_RADIUS = 500
 local THUNDER_RADIUS = 5000
 local LOUD_RADIUS = 50       -- doors, footsteps, coughs and falling trees are all below this
 local BREAK_RADIUS, BREAK_VOLUME = 10, 20 -- a window, door or wall giving way
+local ALARM_RADII, ALARM_VOLUME = { [7] = true, [15] = true }, 3 -- ringing watches and clocks
 local VEHICLE_ALERT_RADIUS = 100 -- sirens, horns and alarms
 
 -- Set by NPC mods on the zombie bodies they use for people.
@@ -84,7 +114,13 @@ local round = 0              -- counts listenForZombies passes
 local lastListen = 0
 local generators = {}
 local lastGeneratorScan = nil
+local ringing = {}           -- how far the alarm of each zombie carrying a ringing one can be heard
+local alarms = {}            -- every other watch or clock that is ringing
+local lastAlarmScan = nil
 local textures = nil
+local huntTextures = nil
+local deviceTextures = nil
+local markTextures = nil
 local floorTexture = nil
 local discTexture = nil
 local iconTextures = nil
@@ -111,8 +147,10 @@ local function createOptions()
 		{ "2", "3", "4", "6", "8", "UI_DSC_Max_All" })
 	addChoices("zombieVoices", "UI_DSC_Zombies", "UI_DSC_ZombiesTip", 1,
 		{ "UI_DSC_Zombies_All", "UI_DSC_Zombies_Alert", "UI_DSC_Zombies_Off" })
+	options:addTickBox("hideSeen", getText("UI_DSC_HideSeen"), false, getText("UI_DSC_HideSeenTip"))
 	addChoices("colour", "UI_DSC_Colour", nil, 1,
 		{ "UI_DSC_Colour_Distance", "UI_DSC_Colour_White" })
+	options:addTickBox("devices", getText("UI_DSC_Devices"), true, getText("UI_DSC_DevicesTip"))
 	options:addTickBox("danger", getText("UI_DSC_Danger"), true, getText("UI_DSC_DangerTip"))
 	options:addTickBox("people", getText("UI_DSC_People"), false, getText("UI_DSC_PeopleTip"))
 	options:addTickBox("animals", getText("UI_DSC_Animals"), false, getText("UI_DSC_AnimalsTip"))
@@ -180,22 +218,34 @@ end
 
 local function rankOf(sound) return EDGE_RANK[sound.group] or 0 end
 
+--- Which kind of cue a sound gets. Cues of different kinds never merge or compete for room.
+local function styleOf(sound)
+	if sound.group == "zombie" or sound.group == "device" then return sound.group end
+	return "icon"
+end
+
+local function maxCues(style)
+	if style == "icon" then return MAX_ICONS end
+	if style == "device" then return MAX_DEVICES end
+	return MAX_CUES[optionValue("max")]
+end
+
 local function isLive(cue)
 	local hold = LINGER_MS[optionValue("linger")]
-	if cue.edge then hold = math.max(hold, ICON_HOLD_MS) end
+	if cue.style == "icon" then hold = math.max(hold, cue.group == "breach" and BREACH_HOLD_MS or ICON_HOLD_MS) end
 	return not cue.dropped and clock - cue.heardAt < hold
 end
 
 --- The cue a sound belongs to: its own, or one of the same style pointing the same way.
 local function findCue(source, angle, side, kind)
-	local edge = rankOf(kind) > 0
+	local style = styleOf(kind)
 	local closest, closestGap = nil, MERGE_ANGLE
 	for _, cue in ipairs(cues) do
 		if source and cue.source == source and cue.group == kind.group then return cue end
 		local gap = math.abs(angleBetween(cue.angle, angle))
 		local taken = kind.round ~= nil and cue.round == kind.round
 		-- Icons take up the same spot whatever their floor, so they share it.
-		local matches = cue.edge == edge and (edge or cue.side == side) and not taken
+		local matches = cue.style == style and (style == "icon" or cue.side == side) and not taken
 		if matches and gap < closestGap then closest, closestGap = cue, gap end
 	end
 	return closest
@@ -207,26 +257,33 @@ local function isLessUrgent(a, b)
 	return a.distance > b.distance
 end
 
---- Keeps to the limit for arcs or icons by letting the least urgent one fade when a more urgent
+--- Keeps to the limit for each kind of cue by letting the least urgent one fade when a more urgent
 --- sound arrives. Returns false when the new sound is the least urgent.
 local function makeRoom(distance, group)
 	local sound = { distance = distance, group = group }
-	local edge = rankOf(sound) > 0
+	local style = styleOf(sound)
 	local count, least = 0, nil
 	for _, cue in ipairs(cues) do
-		if cue.edge == edge and isLive(cue) then
+		if cue.style == style and isLive(cue) then
 			count = count + 1
 			if not least or isLessUrgent(cue, least) then least = cue end
 		end
 	end
-	if count < (edge and MAX_ICONS or MAX_CUES[optionValue("max")]) then return true end
+	if count < maxCues(style) then return true end
 	if not isLessUrgent(least, sound) then return false end
 	least.dropped = true
 	return true
 end
 
+--- The mark that matters more, for zombies that share an arc. Either can be nil.
+local function strongerMark(a, b)
+	if not a or not b then return a or b end
+	return MARK_RANK[a] <= MARK_RANK[b] and a or b
+end
+
 --- `kind` holds the group, the icon for sounds at the edge of the screen, whether the sound is
---- calm, and which listening pass found it.
+--- calm, the mark for a banging or ringing zombie, whether a zombie is hunting, and which listening
+--- pass found it.
 local function hear(player, x, y, z, distance, source, kind)
 	local side = floorSide(player, z)
 	local _, flat = distancesTo(player, x, y, z)
@@ -241,17 +298,21 @@ local function hear(player, x, y, z, distance, source, kind)
 			if rankOf(kind) == rankOf(cue) and distance > cue.distance + 1 then return end
 		end
 		if not live and not makeRoom(distance, kind.group) then return end
-		if not live or cue.icon ~= kind.icon then cue.bornAt = clock end
+		if not live or cue.icon ~= kind.icon or kind.group == "breach" then cue.bornAt = clock end
 		cue.x, cue.y, cue.z, cue.source = x, y, z, source
 		cue.heardAt, cue.dropped = clock, false
+		-- Only a listening pass knows about every zombie that shares this arc, so only it clears these.
+		if kind.round then cue.mark, cue.hunting = kind.mark, kind.hunting
+		else cue.mark, cue.hunting = strongerMark(kind.mark, cue.mark), kind.hunting or cue.hunting end
 		cue.group, cue.icon, cue.calm, cue.round = kind.group, kind.icon, kind.calm, kind.round
 		return
 	end
 	if not makeRoom(distance, kind.group) then return end
 	table.insert(cues, {
 		x = x, y = y, z = z, side = side, source = source, heardAt = clock, bornAt = clock,
-		dropped = false, group = kind.group, edge = rankOf(kind) > 0, icon = kind.icon,
+		dropped = false, group = kind.group, style = styleOf(kind), icon = kind.icon, mark = kind.mark,
 		calm = kind.calm, round = kind.round, level = kind.calm and CALM_LEVEL or 1,
+		hunting = kind.hunting, claws = kind.hunting and 1 or 0,
 		angle = angle, distance = distance, flat = flat, alpha = 0,
 	})
 end
@@ -262,6 +323,50 @@ local function isNpcBody(zombie)
 		if zombie:getVariableBoolean(name) then return true end
 	end
 	return false
+end
+
+--- Whether the player has chosen not to get a cue for this zombie because they can see it. A zombie
+--- in view of the character can still be past the edge of the screen when zoomed in.
+local function isHiddenFromCues(player, zombie)
+	if not optionValue("hideSeen") or not zombie:isOnScreen() then return false end
+	local square = zombie:getCurrentSquare()
+	return square ~= nil and square:isCanSee(player:getPlayerNum())
+end
+
+--- Whether a zombie's target is a window or a door, and whether it is boarded up. Returns nil for
+--- fences, walls, furniture and vehicles.
+local function openingOf(target)
+	if not target then return nil end
+	local boarded = false
+	if instanceof(target, "IsoBarricade") then
+		target, boarded = target:getBarricadedObject(), true
+		if not target then return nil end
+	end
+	local isBuilt = instanceof(target, "IsoThumpable")
+	local opening = nil
+	if instanceof(target, "IsoWindow") or instanceof(target, "IsoWindowFrame") or isBuilt and target:isWindow() then
+		opening = "window"
+	elseif instanceof(target, "IsoDoor") or isBuilt and target:isDoor() then
+		opening = "door"
+	end
+	-- Zombies reach the glass first when the boards are on the far side.
+	return opening, opening ~= nil and (boarded or target:isBarricaded())
+end
+
+--- The mark for a zombie making more than its usual noise.
+local function markFor(zombie)
+	if zombie:getActionStateName() == "thump" then
+		local opening, boarded = openingOf(zombie:getThumpTarget())
+		return opening and (boarded and opening .. "boarded" or opening) or "bang"
+	end
+	return ringing[zombie] and "ring" or nil
+end
+
+--- Whether a zombie is after someone, or attacking. One walking to a noise isn't hunting yet, and the
+--- game gives it an idle voice too.
+local function isHunting(zombie)
+	local state = zombie:getActionStateName()
+	return state ~= "eatbody" and (zombie:getTarget() ~= nil or HUNTING_STATES[state] == true)
 end
 
 --- Laundry machines pass a helper object that Lua has no type for, so go by its class name.
@@ -292,12 +397,30 @@ local function isGunshot(shooter, radius)
 	return radius >= math.max(30, weapon:getSoundRadius() * 0.5)
 end
 
+--- The icon for something giving way, and whether a zombie broke it. The game reports the noise just
+--- before it removes the window or door, so the zombie's target is still there to look at.
+local function classifyBreak(x, y, z)
+	local list = getCell():getZombieList()
+	for i = 0, list:size() - 1 do
+		local target = list:get(i):getThumpTarget()
+		local square = target and target:getSquare()
+		if square and square:getX() == x and square:getY() == y and square:getZ() == z then
+			local opening = openingOf(target)
+			return opening == "window" and "glass" or opening or "loud", true
+		end
+	end
+	local square = getCell():getGridSquare(x, y, z)
+	if not square then return "loud", false end
+	if square:hasWindowOrWindowFrame() then return "glass", false end
+	local opening = openingOf(square:getDoorOrWindow(true) or square:getDoorOrWindow(false))
+	return opening == "window" and "glass" or opening or "loud", false
+end
+
 --- Sorts a noise without a source by how far it carries.
 local function classifyUnknown(x, y, z, radius, volume)
 	if radius == BREAK_RADIUS and volume == BREAK_VOLUME then
-		local square = getCell():getGridSquare(x, y, z)
-		local isWindow = square ~= nil and square:hasWindowOrWindowFrame()
-		return "danger", isWindow and "glass" or "loud"
+		local icon, byZombie = classifyBreak(x, y, z)
+		return "breach", icon, byZombie
 	end
 	if radius >= THUNDER_RADIUS then return "everyday", "noise" end
 	if radius == DISTANT_GUNFIGHT_RADIUS then return "danger", "gun" end
@@ -309,10 +432,16 @@ local function classifyUnknown(x, y, z, radius, volume)
 		return "danger", "gun"
 	end
 	if radius >= LOUD_RADIUS then return "danger", "loud" end
+	if volume == ALARM_VOLUME and ALARM_RADII[radius] then
+		-- scanAlarms finds these, except in multiplayer, where only the server updates items.
+		if isClient() then return "device" end
+		return nil
+	end
 	return "everyday", "noise"
 end
 
---- The group and icon for a world sound, or nil when it should have no cue from here.
+--- The group and icon for a world sound, or nil when it should have no cue from here. For something
+--- giving way, also whether a zombie broke it.
 local function classify(player, source, x, y, z, radius, volume)
 	if not source then return classifyUnknown(x, y, z, radius, volume) end
 	if source == player or source == player:getVehicle() then return nil end
@@ -343,33 +472,9 @@ local function isGroupOn(group)
 	if group == "person" then return optionValue("people") end
 	if group == "animal" then return optionValue("animals") end
 	if group == "machine" then return optionValue("machines") end
+	if group == "device" then return optionValue("devices") end
+	if group == "breach" then return optionValue("danger") end
 	return optionValue(group) -- danger and everyday
-end
-
-local function onWorldSound(x, y, z, radius, volume, source)
-	local player = getPlayer()
-	if not overlay or not player or player:isDead() then return end
-	if player:hasTrait(CharacterTrait.DEAF) then return end
-	local group, icon = classify(player, source, x, y, z, radius, volume)
-	if not group or not isGroupOn(group) then return end
-
-	-- Sounds report whole tiles. That is up to a tile out, enough to point the wrong way up close.
-	local isCharacter = source ~= nil and instanceof(source, "IsoGameCharacter")
-	if isCharacter then x, y, z = source:getX(), source:getY(), source:getZ()
-	else x, y = x + 0.5, y + 0.5 end
-
-	local distance = distancesTo(player, x, y, z)
-	-- There is only ever one helicopter, so its icon can follow it across the sky.
-	if icon == "helicopter" then source = icon end
-	-- Zombies notice things breaking from closer than people hear them.
-	if group == "danger" and radius == BREAK_RADIUS then radius = radius * 2 end
-	-- Gear over the ears doesn't make the game's audio quieter, so it must not hide a cue.
-	if player:hasTrait(CharacterTrait.HARD_OF_HEARING) then radius = radius / HARD_OF_HEARING
-	elseif player:hasTrait(CharacterTrait.KEEN_HEARING) then radius = radius / KEEN_HEARING end
-	if distance >= radius then return end
-	if distance < OWN_NOISE_TILES and not isCharacter then return end
-	hear(player, x, y, z, distance, source,
-		{ group = group, icon = icon, calm = group ~= "zombie" and group ~= "danger" })
 end
 
 --- Which of a sound's ranges applies to this player. The game muffles sounds from places the
@@ -380,16 +485,71 @@ local function reachFrom(player, square, reach)
 	return open and reach.open or reach.behindWalls
 end
 
+local function onWorldSound(x, y, z, radius, volume, source)
+	local player = getPlayer()
+	if not overlay or not player or player:isDead() then return end
+	if player:hasTrait(CharacterTrait.DEAF) then return end
+	local group, icon, byZombie = classify(player, source, x, y, z, radius, volume)
+	if not group or not isGroupOn(group) then return end
+	if group == "zombie" and isHiddenFromCues(player, source) then return end
+
+	-- Sounds report whole tiles. That is up to a tile out, enough to point the wrong way up close.
+	local isCharacter = source ~= nil and instanceof(source, "IsoGameCharacter")
+	if isCharacter then x, y, z = source:getX(), source:getY(), source:getZ()
+	else x, y = x + 0.5, y + 0.5 end
+
+	local distance = distancesTo(player, x, y, z)
+	-- There is only ever one helicopter, so its icon can follow it across the sky.
+	if icon == "helicopter" then source = icon end
+	-- Zombies notice things breaking from much closer than people hear them.
+	if group == "breach" then
+		radius = reachFrom(player, getCell():getGridSquare(x, y, z), icon == "glass" and GLASS_REACH or BREAK_REACH)
+	elseif group == "device" then
+		radius = reachFrom(player, getCell():getGridSquare(x, y, z), ALARM_REACH.WatchAlarmLoop)
+	-- Gear over the ears doesn't make the game's audio quieter, so it must not hide a cue.
+	elseif player:hasTrait(CharacterTrait.HARD_OF_HEARING) then radius = radius / HARD_OF_HEARING
+	elseif player:hasTrait(CharacterTrait.KEEN_HEARING) then radius = radius / KEEN_HEARING end
+	if distance >= radius then return end
+	if distance < OWN_NOISE_TILES and not isCharacter and not byZombie then return end
+	hear(player, x, y, z, distance, source,
+		{ group = group, icon = icon, calm = group ~= "zombie" and group ~= "breach" and group ~= "danger" and group ~= "device",
+			mark = group == "zombie" and markFor(source) or nil,
+			hunting = group == "zombie" and isHunting(source) })
+end
+
 local function isWithin(player, x, y, limit)
 	return math.abs(x - player:getX()) < limit and math.abs(y - player:getY()) < limit
 end
 
-local function addHeard(heard, player, group, source, x, y, z, reach, calm)
+local function addHeard(heard, player, group, source, x, y, z, reach, calm, mark, hunting)
 	local distance = distancesTo(player, x, y, z)
 	if distance >= reach then return end
 	table.insert(heard, { group = group, source = source, x = x, y = y, z = z,
-		distance = distance, order = distance, calm = calm,
-		icon = group ~= "zombie" and group or nil })
+		distance = distance, order = distance, calm = calm and group ~= "device", mark = mark, hunting = hunting,
+		icon = styleOf({ group = group }) == "icon" and group or nil })
+end
+
+--- Finds ringing watches and clocks: worn, in a container, on a corpse or on the ground. This goes
+--- through every item the game is updating, so it runs once a second. A living zombie only carries
+--- items if it was once a player or a mod gave it some.
+local function scanAlarms()
+	if lastAlarmScan and clock - lastAlarmScan < 1000 then return end
+	lastAlarmScan = clock
+	ringing, alarms = {}, {}
+	local zombiesOn = optionValue("zombieVoices") ~= 3
+	local items = getCell():getProcessItems()
+	for i = 0, items:size() - 1 do
+		local item = items:get(i)
+		if (instanceof(item, "AlarmClockClothing") or instanceof(item, "AlarmClock")) and item:isRinging() then
+			local container = item:getOutermostContainer()
+			local owner = container and container:getParent()
+			if zombiesOn and owner and instanceof(owner, "IsoZombie") and not isNpcBody(owner) then
+				ringing[owner] = ALARM_REACH[item:getAlarmSound()] or ALARM_REACH.WatchAlarmLoop
+			elseif not item:isInLocalPlayerInventory() then
+				table.insert(alarms, item)
+			end
+		end
+	end
 end
 
 --- Zombie voices never reach OnWorldSound, so this asks each zombie's sound emitter. A voice is one
@@ -402,21 +562,26 @@ local function listenForZombies(player, heard)
 	for i = 0, list:size() - 1 do
 		local zombie = list:get(i)
 		local x, y = zombie:getX(), zombie:getY()
-		if isWithin(player, x, y, ALERT_REACH.open) and not zombie:isDead()
-				and not zombie:getEmitter():isClear() then
+		local alarm = ringing[zombie]
+		if isWithin(player, x, y, alarm and alarm.open or ALERT_REACH.open) and not zombie:isDead()
+				and (alarm or not zombie:getEmitter():isClear()) then
 			local state = zombie:getActionStateName()
-			local calm = CALM_STATES[state] == true and zombie:getTarget() == nil
+			-- The alarm plays apart from the zombie's own sounds, and draws attention like an alert one.
+			local hunting = isHunting(zombie)
+			local calm = CALM_STATES[state] == true and not hunting and not alarm
 			if isNpcBody(zombie) then
 				if people then
 					addHeard(heard, player, "person", zombie, x, y, zombie:getZ(),
 						reachFrom(player, zombie:getCurrentSquare(), PERSON_REACH), true)
 				end
-			elseif choice ~= 3 and not (calm and choice == 2) then
-				local ranges = calm and CALM_REACH or ALERT_REACH
+			elseif choice ~= 3 and not (calm and choice == 2) and not isHiddenFromCues(player, zombie) then
+				-- The calm range was measured on idle voices, and eating has its own.
+				local ranges = alarm or calm and state ~= "eatbody" and CALM_REACH or ALERT_REACH
 				local reach = reachFrom(player, zombie:getCurrentSquare(), ranges)
 				-- Banging on a door or wall carries through it.
 				if state == "thump" and reach == ranges.behindWalls then reach = ranges.open end
-				addHeard(heard, player, "zombie", zombie, x, y, zombie:getZ(), reach, calm)
+				addHeard(heard, player, "zombie", zombie, x, y, zombie:getZ(), reach, calm,
+					markFor(zombie), hunting)
 			end
 		end
 	end
@@ -486,7 +651,19 @@ local function listenForMachines(player, heard)
 				square:getZ(), reachFrom(player, square, GENERATOR_REACH), true)
 		end
 	end
+end
 
+--- TVs and radios, including the ones in parked cars, and ringing watches and clocks.
+local function listenForDevices(player, heard)
+	if not optionValue("devices") then return end
+	for _, item in ipairs(alarms) do
+		local square = item:getAlarmSquare()
+		if square and item:isRinging() then
+			local reach = ALARM_REACH[item:getAlarmSound()] or ALARM_REACH.WatchAlarmLoop
+			addHeard(heard, player, "device", item, square:getX() + 0.5, square:getY() + 0.5, square:getZ(),
+				reachFrom(player, square, reach), true)
+		end
+	end
 	local devices = getZomboidRadio():getDevices()
 	for i = 0, devices:size() - 1 do
 		local device = devices:get(i)
@@ -499,25 +676,27 @@ local function listenForMachines(player, heard)
 			if data:isVehicleDevice() then
 				local vehicle = device:getVehicle()
 				if vehicle and vehicle ~= player:getVehicle() then
-					addHeard(heard, player, "machine", vehicle, vehicle:getX(), vehicle:getY(),
+					addHeard(heard, player, "device", vehicle, vehicle:getX(), vehicle:getY(),
 						vehicle:getZ(), reach, true)
 				end
 			else
-				addHeard(heard, player, "machine", device, device:getX() + 0.5, device:getY() + 0.5,
+				addHeard(heard, player, "device", device, device:getX() + 0.5, device:getY() + 0.5,
 					device:getZ(), reach, true)
 			end
 		end
 	end
 end
 
---- Finds everything playing within earshot and gives each direction one arc and one icon at most.
+--- Finds everything playing within earshot and gives each direction one cue of each kind at most.
 local function listen(player)
 	if player:hasTrait(CharacterTrait.DEAF) then return end
 	local heard = {}
+	scanAlarms()
 	listenForZombies(player, heard)
 	listenForPlayers(player, heard)
 	listenForAnimals(player, heard)
 	listenForMachines(player, heard)
+	listenForDevices(player, heard)
 
 	-- Favour a source that already has a cue, so two at similar distances don't swap.
 	local shown = {}
@@ -538,20 +717,27 @@ local function listen(player)
 		local side = floorSide(player, entry.z)
 		local _, flat = distancesTo(player, entry.x, entry.y, entry.z)
 		local angle = cueAngle(player, entry.x, entry.y, side, flat)
-		local edge = rankOf(entry) > 0
+		local style = styleOf(entry)
 		local covered = false
 		for _, taken in ipairs(directions) do
-			if taken.edge == edge and (edge or taken.side == side)
+			if taken.style == style and (style == "icon" or taken.side == side)
 					and math.abs(angleBetween(taken.angle, angle)) < MERGE_ANGLE then
 				covered = true
+				-- A zombie banging or hunting behind a closer one still shows on the arc they share.
+				taken.entry.mark = strongerMark(taken.entry.mark, entry.mark)
+				if entry.hunting then taken.entry.hunting, taken.entry.calm = true, false end
 				break
 			end
 		end
 		if not covered then
-			table.insert(directions, { edge = edge, angle = angle, side = side })
-			hear(player, entry.x, entry.y, entry.z, entry.distance, entry.source,
-				{ group = entry.group, icon = entry.icon, calm = entry.calm, round = round })
+			table.insert(directions, { style = style, angle = angle, side = side, entry = entry })
 		end
+	end
+	for _, direction in ipairs(directions) do
+		local entry = direction.entry
+		hear(player, entry.x, entry.y, entry.z, entry.distance, entry.source,
+			{ group = entry.group, icon = entry.icon, calm = entry.calm, mark = entry.mark,
+				hunting = entry.hunting, round = round })
 	end
 end
 
@@ -573,8 +759,9 @@ function Overlay:drawSmear(texture, centreX, centreY, angle, scale, alpha, r, g,
 		r, g, b, alpha)
 end
 
-local function colourFor(far)
+local function colourFor(far, style)
 	if optionValue("colour") == 2 then return 1, 1, 1 end
+	if style == "device" then return DEVICE_COLOUR[1], DEVICE_COLOUR[2], DEVICE_COLOUR[3] end
 	local from, to, t = COLOUR_NEAR, COLOUR_MID, far * 2
 	if far > 0.5 then from, to, t = COLOUR_MID, COLOUR_FAR, far * 2 - 1 end
 	return lerp(from[1], to[1], t), lerp(from[2], to[2], t), lerp(from[3], to[3], t)
@@ -589,27 +776,41 @@ end
 
 function Overlay:drawCue(cue, player, centreX, centreY, unit)
 	local far = farness(player, cue.distance)
+	local isDevice = cue.style == "device"
+	local shapes = isDevice and deviceTextures or textures
 	local radius = lerp(RADIUS_NEAR, RADIUS_FAR, far) * unit * SIZE[optionValue("size")]
+	if isDevice then radius = radius * DEVICE_RING end
 	local alpha = cue.alpha * cue.level * lerp(ALPHA_NEAR, ALPHA_FAR, far) * STRENGTH[optionValue("strength")]
 	alpha = math.min(alpha, 0.9)
 	local markAlpha = math.min(alpha * 1.4, 1)
 	-- Something on top of the player, or straight above or below, has no direction worth showing.
 	alpha = alpha * math.max(0, math.min((cue.flat - 0.3) / 0.6, 1))
-	local r, g, b = colourFor(far)
+	local r, g, b = colourFor(far, cue.style)
 
 	-- Blend neighbouring shapes, so a cue changes width smoothly with distance.
-	local step = far * (#textures - 1)
-	local first = math.min(math.floor(step), #textures - 2)
+	local step = far * (#shapes - 1)
+	local first = math.min(math.floor(step), #shapes - 2)
 	local blend = step - first
 	local scale = radius / TEX_RADIUS
-	self:drawSmear(textures[first + 1], centreX, centreY, cue.angle, scale, alpha * (1 - blend), r, g, b)
-	self:drawSmear(textures[first + 2], centreX, centreY, cue.angle, scale, alpha * blend, r, g, b)
+	local claws = cue.claws
+	self:drawSmear(shapes[first + 1], centreX, centreY, cue.angle, scale, alpha * (1 - blend) * (1 - claws), r, g, b)
+	self:drawSmear(shapes[first + 2], centreX, centreY, cue.angle, scale, alpha * blend * (1 - claws), r, g, b)
+	self:drawSmear(huntTextures[first + 1], centreX, centreY, cue.angle, scale, alpha * (1 - blend) * claws, r, g, b)
+	self:drawSmear(huntTextures[first + 2], centreX, centreY, cue.angle, scale, alpha * blend * claws, r, g, b)
 
-	local textRadius = radius + 34 * unit
+	-- Claw marks reach farther out than the smooth arc, so everything beside them moves out too.
+	local textRadius = radius + 34 * unit + CLAW_LENGTH * scale * claws * 0.5
 	if cue.side ~= 0 then
 		self:drawFloorMark(cue.side, centreX + math.cos(cue.angle) * textRadius,
 			centreY + math.sin(cue.angle) * textRadius, 13 * unit, markAlpha, r, g, b)
 		textRadius = textRadius + 30 * unit
+	end
+	if cue.mark then
+		local x, y = centreX + math.cos(cue.angle) * textRadius, centreY + math.sin(cue.angle) * textRadius
+		-- The same strokes in black, just below, keep it readable on pale walls and snow.
+		self:drawSquare(markTextures[cue.mark], x, y + 2 * unit, MARK_HALF * unit, markAlpha * 0.6, 0, 0, 0)
+		self:drawSquare(markTextures[cue.mark], x, y, MARK_HALF * unit, markAlpha, r, g, b)
+		textRadius = textRadius + 36 * unit
 	end
 	if optionValue("showNumber") then
 		local half = getTextManager():getFontHeight(UIFont.Small) / 2
@@ -645,12 +846,14 @@ function Overlay:drawIcon(cue, player, centreX, centreY, unit)
 	local far = farness(player, cue.distance)
 	local alpha = cue.alpha * cue.level * lerp(ICON_ALPHA_NEAR, ICON_ALPHA_FAR, far)
 	alpha = math.min(alpha * STRENGTH[optionValue("strength")], 1)
-	local r, g, b = colourFor(far)
+	-- Something giving way is always red, however far off.
+	local r, g, b = colourFor(cue.group == "breach" and 0 or far)
 	local outX, outY = math.cos(cue.angle), math.sin(cue.angle)
 	local x, y = edgePoint(player:getPlayerNum(), centreX, centreY, outX, outY, unit)
 
-	-- One soft pulse as it appears, to catch the eye.
-	local age = math.min((clock - cue.bornAt) / PULSE_MS, 1)
+	-- A soft pulse as it appears, to catch the eye.
+	local beat = (clock - cue.bornAt) / PULSE_MS
+	local age = beat < (cue.group == "breach" and BREACH_PULSES or 1) and beat % 1 or 1
 	local half = ICON_HALF * unit * (1 + 0.6 * (1 - age) * (1 - age))
 	self:drawSquare(discTexture, x, y, half * 2.1, alpha * 0.45, 0, 0, 0)
 	self:drawSquare(iconTextures[cue.icon], x, y, half, alpha, r, g, b)
@@ -685,6 +888,7 @@ local function updateCue(cue, player, elapsed)
 	cue.distance = lerp(cue.distance, distance, ease)
 	cue.flat = flat
 	cue.level = lerp(cue.level, cue.calm and CALM_LEVEL or 1, ease)
+	cue.claws = lerp(cue.claws, cue.hunting and 1 or 0, ease)
 	if isLive(cue) then cue.alpha = math.min(1, cue.alpha + elapsed / FADE_IN_MS)
 	else cue.alpha = math.max(0, cue.alpha - elapsed / FADE_OUT_MS) end
 end
@@ -692,11 +896,10 @@ end
 --- Textures load in the background. Until then, the game draws a red checkerboard in their place.
 local function isArtLoaded()
 	if artLoaded then return true end
-	for _, texture in ipairs(textures) do
-		if not texture:isReady() then return false end
-	end
-	for _, texture in pairs(iconTextures) do
-		if not texture:isReady() then return false end
+	for _, group in ipairs({ textures, huntTextures, deviceTextures, iconTextures, markTextures }) do
+		for _, texture in pairs(group) do
+			if not texture:isReady() then return false end
+		end
 	end
 	artLoaded = floorTexture:isReady() and discTexture:isReady()
 	return artLoaded
@@ -730,15 +933,21 @@ function Overlay:render()
 		local cue = cues[i]
 		updateCue(cue, player, elapsed)
 		if cue.alpha <= 0 and not isLive(cue) then table.remove(cues, i)
-		elseif cue.edge then self:drawIcon(cue, player, centreX, centreY, unit)
+		elseif cue.style == "icon" then self:drawIcon(cue, player, centreX, centreY, unit)
 		else self:drawCue(cue, player, centreX, centreY, unit) end
 	end
 end
 
 local function start()
-	textures = {}
+	textures, huntTextures, deviceTextures = {}, {}, {}
 	for i, name in ipairs({ "near", "mid", "far" }) do
 		textures[i] = getTexture("media/textures/DSC_" .. name .. ".png")
+		huntTextures[i] = getTexture("media/textures/DSC_hunt_" .. name .. ".png")
+		deviceTextures[i] = getTexture("media/textures/DSC_device_" .. name .. ".png")
+	end
+	markTextures = {}
+	for name in pairs(MARK_RANK) do
+		markTextures[name] = getTexture("media/textures/DSC_mark_" .. name .. ".png")
 	end
 	floorTexture = getTexture("media/textures/DSC_floor.png")
 	discTexture = getTexture("media/textures/DSC_disc.png")
@@ -748,6 +957,7 @@ local function start()
 	end
 	artLoaded = false
 	cues, generators, lastGeneratorScan = {}, {}, nil
+	ringing, alarms, lastAlarmScan = {}, {}, nil
 	if overlay then overlay:removeFromUIManager() end
 	overlay = Overlay:new(0, 0, 1, 1)
 	overlay:initialise()

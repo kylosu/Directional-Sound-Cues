@@ -69,8 +69,17 @@ local function untilBlank(c)
 	end, 10)
 end
 
+local function setOption(id, value)
+	local option = PZAPI.ModOptions:getOptions("DirectionalSoundCues"):getOption(id)
+	local before = option:getValue()
+	option:setValue(value)
+	Kit.onCleanup(function() option:setValue(before) end)
+end
+
 --- Starts recording. c.state.shown always holds the cues of the last whole frame.
 local function watch(c)
+	-- A TV left on in the house would add a soundwave to the arcs.
+	setOption("devices", false)
 	local drawing = newDrawing()
 	c.state.shown = drawing
 	Kit.replace(ISUIElement, "drawTextureAllPoint",
@@ -128,13 +137,6 @@ local function groan(zombie) soundAt(zombie, QUIET, zombie) end
 local function remove(zombie)
 	zombie:removeFromWorld()
 	zombie:removeFromSquare()
-end
-
-local function setOption(id, value)
-	local option = PZAPI.ModOptions:getOptions("DirectionalSoundCues"):getOption(id)
-	local before = option:getValue()
-	option:setValue(value)
-	Kit.onCleanup(function() option:setValue(before) end)
 end
 
 --- Keeps the game's own report of each sound that passes the test.
@@ -220,7 +222,8 @@ ZomboidDevTests.batch {
 				watch,
 				function(c)
 					c.state.zombies = {}
-					for _, at in ipairs({ { 8, 0 }, { 0, 8 }, { 7, 7 }, { 7, -7 }, { -7, -7 } }) do
+					-- Zombies land anywhere on their tile, so these stay well over the 25 degrees that merge.
+					for _, at in ipairs({ { 8, 0 }, { 0, 8 }, { 7, 7 }, { 5, -8 }, { -7, -7 } }) do
 						table.insert(c.state.zombies, stillZombie(at[1], at[2]))
 					end
 					for _, zombie in ipairs(c.state.zombies) do groan(zombie) end
