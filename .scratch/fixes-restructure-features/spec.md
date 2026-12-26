@@ -20,7 +20,7 @@ Players rely on the cues to know what they can hear and where it is. Some cues a
 - "Alert zombies only" doesn't apply to zombie noises the game reports as events.
 - With a limit on zombie cues, a calm zombie can replace one that is breaking in, because only distance counts.
 
-Some players are also poorly served. A player who is deaf or hard of hearing gets fewer cues, or none, if their character has a hearing trait. The colours run from red to pale, which is hard to read with some types of colour blindness. Nothing shows that a zombie is attacking a vehicle.
+Some players are also poorly served. The colours run from red to pale, which is hard to read with some types of colour blindness. Nothing shows that a zombie is attacking a vehicle.
 
 For the maintainer, one large file mixes listening, classifying, tracking and drawing. Sounds arrive by two paths that apply different filters, which caused some of these bugs. Several recent features have no tests, and the mod has no README.
 
@@ -29,7 +29,7 @@ For the maintainer, one large file mixes listening, classifying, tracking and dr
 Two releases:
 
 - **0.2.0** ships the current uncommitted batch with the bug fixes, tests for behaviour that has none, and a README.
-- **0.3.0** restructures the mod in stages without changing what players see, then adds an accessibility mode, urgency-based limits, a colour-blind palette and a vehicle attack mark.
+- **0.3.0** restructures the mod in stages without changing what players see, then adds urgency-based limits, a colour-blind palette and a vehicle attack mark.
 
 ## User Stories
 
@@ -65,15 +65,9 @@ Two releases:
 25. As the maintainer, I want cues stored per player, so that split-screen can be added later without another restructure.
 26. As the maintainer, I want listening separate from drawing, so that hiding the interface can't affect it.
 
-### 0.3.0: accessibility mode
+### 0.3.0: accessibility mode (dropped)
 
-27. As a deaf player, I want cues even if my character is Deaf, so that I can play that character and still use the mod.
-28. As a player who is hard of hearing, I want to ignore my character's Hard of Hearing trait, so that I get the same information as a hearing player.
-29. As a player wearing a helmet or ear protection, I want accessibility mode to ignore it, so that cue strength reflects normal hearing.
-30. As a player with Keen Hearing, I want to keep its bonus in accessibility mode, so that turning it on never makes my cues worse.
-31. As a player, I want walls and distance to limit cues in accessibility mode, so that it doesn't reveal what nobody could hear.
-32. As a player, I want the tooltip to say it cancels the drawback of the hearing traits, so that I can make a fair choice.
-33. As a player who doesn't need it, I want accessibility mode off by default, so that hearing traits still matter.
+Stories 27 to 33 are dropped. The user decided on 2026-12-26 that cues show only what the game plays to the character. A Deaf character gets no cues, and a Hard of Hearing character gets cues for what that character hears. Deaf players use a character with normal hearing.
 
 ### 0.3.0: urgency-based limits
 
@@ -156,7 +150,7 @@ Two releases:
 
 ### Features in 0.3.0
 
-- **Accessibility mode** is a tick box, off by default. It ignores Deaf, Hard of Hearing and worn items, for both reach and cue strength. Keen Hearing keeps its bonus. There is no server setting.
+- **Accessibility mode** is dropped. Hearing traits and worn items work as in 0.2.0.
 - **Urgency** applies when a zombie cue limit is set. The order is breaking in, hunting, alert, calm. Breaking in means banging on a window or door, barricaded or not. Zombies within 4 tiles rank with breaking in. Distance decides within a rank. A zombie banging on something else, or attacking a vehicle, ranks by whether it is hunting or alert. Zombies that already have a cue keep a small advantage, including when the limit is applied.
 - **Colour-blind palette** is one new choice in the colour option: orange up close to blue far away. Breaches use its strongest near colour. Electronics get a colour distinct from both ends.
 - **Vehicle attack mark** is a car in the existing brush style, made by the existing texture tool. It shows for zombies attacking any vehicle. Mark order becomes window, door, barricaded window, barricaded door, vehicle, burst, watch.
@@ -188,7 +182,6 @@ Two releases:
 
 **Cases to add for 0.3.0**
 
-- Accessibility mode with Deaf and with Hard of Hearing, and that walls still limit it.
 - Cue limits by urgency, including the 4-tile rule.
 - The colour-blind palette on near, far, breach and electronics cues.
 - The vehicle attack mark, and its order on a shared arc.
@@ -203,7 +196,7 @@ Two releases:
 - Testing on a multiplayer server.
 - Split-screen support.
 - A key to turn cues on and off.
-- A sandbox or server setting for accessibility mode.
+- Accessibility mode, or anything else that lets a character with a hearing trait hear more.
 - Separate palettes for each type of colour blindness, and custom colours.
 - Measuring performance.
 - Workshop publication.
@@ -212,5 +205,4 @@ Two releases:
 
 - The game facts come from reading the code of Build 42.23.0. The bugs were found the same way and haven't been reproduced in-game.
 - The riskiest fix is telling house alarms from distant gunfights. If alarm reports don't repeat quickly on a real server, alarms will keep the gun icon.
-- Accessibility mode lets anyone take a hearing trait for its points and cancel the drawback. This is accepted.
-- These details fill gaps the interview didn't cover, and can be changed: Keen Hearing keeps its bonus in accessibility mode, banging on fences or walls doesn't count as breaking in, and an alarm may start as a gun icon for a moment.
+- These details fill gaps the interview didn't cover, and can be changed: banging on fences or walls doesn't count as breaking in, and an alarm may start as a gun icon for a moment.
