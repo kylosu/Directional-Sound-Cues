@@ -1767,3 +1767,99 @@ ZomboidDevTests.batch {
 		},
 	},
 }
+
+------------------------------------------------------------------ sources the mod finds by itself
+
+--- The angle to something beside the player, after checking it is closer than the 1.5 tiles at which
+--- a noise with nobody behind it counts as the player's own.
+local function angleBeside(c, object)
+	local x, y = object:getSquare():getX() + 0.5, object:getSquare():getY() + 0.5
+	local dx, dy = x - getPlayer():getX(), y - getPlayer():getY()
+	c:check(math.sqrt(dx * dx + dy * dy) < 1.5, "setup: it is within 1.5 tiles")
+	return angleTo(x, y)
+end
+
+ZomboidDevTests.batch {
+	id = "nearby",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{
+			id = "nearby.radio",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					setOption("devices", true)
+					c.state.radio = playingRadio(-1, 0)
+					return Wait.untilTrue(function() return #c.state.shown.waves > 0 end, 10)
+				end,
+				function() return Wait.seconds(0.5) end,
+				function(c)
+					local angle = angleBeside(c, c.state.radio)
+					c:check(near(c.state.shown.waves, angle, 8) ~= nil,
+						"a radio playing beside the player has a soundwave towards it")
+				end,
+			},
+		},
+		{
+			id = "nearby.generator",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					-- The generator places itself on its tile.
+					local square = squareAt(-1, 0)
+					local generator = IsoGenerator.new(instanceItem("Base.Generator"), getCell(), square)
+					Kit.onCleanup(function()
+						generator:setActivated(false)
+						square:transmitRemoveItemFromSquare(generator)
+					end)
+					generator:setCondition(100)
+					generator:setFuel(10)
+					generator:setConnected(true)
+					generator:setActivated(true)
+					c.state.generator = generator
+					return Wait.seconds(1.5)
+				end,
+				function(c)
+					c:check(c.state.generator:isActivated(), "setup: the generator is running")
+					c:check(isBlank(c), "it shows nothing with the machine option off")
+					setOption("machines", true)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local angle = angleBeside(c, c.state.generator)
+					c:equal("machine", iconNames(c), "a generator running beside the player gets a machine icon")
+					c:check(near(c.state.shown.icons, angle, 8) ~= nil, "it points at the generator")
+				end,
+			},
+		},
+		{
+			id = "nearby.ringing-watch",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					local zombie = stillZombie(6, 0)
+					local item = zombie:getInventory():AddItem("Base.WristWatch_Left_DigitalBlack")
+					getCell():addToProcessItems(item)
+					Kit.onCleanup(function()
+						item:stopRinging()
+						getCell():addToProcessItemsRemove(item)
+					end)
+					item:setHour(getGameTime():getHour())
+					item:setMinute(getGameTime():getMinutes())
+					item:setAlarmSet(true)
+					c.state.zombie, c.state.item = zombie, item
+					return Wait.untilTrue(function() return item:isRinging() end, 5)
+				end,
+				function() return Wait.seconds(2) end,
+				function(c)
+					c:check(c.state.item:isRinging(), "setup: the watch is ringing")
+					local arc = cueAt(c.state.shown.arcs, c.state.zombie)
+					c:equal("ring", arc and arc.mark, "a zombie carrying a ringing watch has a watch beside its arc")
+				end,
+			},
+		},
+	},
+}
