@@ -1,0 +1,8 @@
+{
+  "modDir": "../Contents/mods/DirectionalSoundCues",
+  "packageDir": "../Contents",
+  "runAll": ["smoke", "cues"],
+  "modSets": { "default": [] },
+  "failOnModErrors": true,
+  "allowedErrors": []
+}

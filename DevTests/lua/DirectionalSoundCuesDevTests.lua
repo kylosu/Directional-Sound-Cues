@@ -1,0 +1,698 @@
+-- In-game tests for Directional Sound Cues. They watch what the mod draws, not its internals.
+-- Arcs around the character are zombies. Icons near the screen edge are everything else.
+
+require "ZomboidDevTests"
+require "ISUI/ISUIElement"
+
+local Wait, Kit = ZomboidDevTests.Wait, ZomboidDevTests.Kit
+
+local LOUD = 60    -- carries far enough to count as a loud noise
+local QUIET = 40   -- an everyday noise
+local EAST, SOUTH, NORTHWEST = 26.6, 153.4, -90 -- on screen, for offsets (x, 0), (0, y) and (-x, -x)
+local LEFT = 180   -- on screen, for the offset (-x, x)
+local EDGE_MARGIN, BUTTON_BAR_GAP = 120, 64 -- pixels at 1440p
+
+------------------------------------------------------------------ watching what is drawn
+
+--- Screen angle in degrees from the drawn corners: from the inner edge towards the outer one.
+local function outwardAngle(x1, y1, x2, y2, x3, y3, x4, y4)
+	return math.deg(math.atan2((y1 + y2 - y3 - y4) / 2, (x1 + x2 - x3 - x4) / 2))
+end
+
+local function gap(a, b)
+	local d = math.abs(a - b) % 360
+	return d > 180 and 360 - d or d
+end
+
+--- Where a world position lies from the player, as an angle on screen.
+local function angleTo(x, y)
+	local dx, dy = x - getPlayer():getX(), y - getPlayer():getY()
+	return math.deg(math.atan2((dx + dy) / 2, dx - dy))
+end
+
+local function newDrawing() return { arcs = {}, icons = {}, last = nil } end
+
+local function record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, alpha)
+	local icon = string.match(name, "DSC_icon_(%a+)")
+	if icon then
+		drawing.last = { icon = icon, x = (x1 + x3) / 2, y = (y1 + y3) / 2, size = x2 - x1, alpha = alpha,
+			left = drawing.discLeft }
+		table.insert(drawing.icons, drawing.last)
+	elseif string.find(name, "DSC_floor", 1, true) then
+		local cue = drawing.last
+		if not cue then return end
+		-- The first arrowhead after an icon points outwards. Any other one is a floor mark.
+		if cue.icon and not cue.angle then cue.angle = outwardAngle(x1, y1, x2, y2, x3, y3, x4, y4)
+		else cue.floor = y1 < y3 and "up" or "down" end
+	elseif string.find(name, "DSC_disc", 1, true) then
+		drawing.discLeft = x1 -- the dark backing, drawn just before its icon
+	else
+		local angle = outwardAngle(x1, y1, x2, y2, x3, y3, x4, y4)
+		-- Each arc is two blended textures at the same angle.
+		local last = drawing.arcs[#drawing.arcs]
+		if last and gap(last.angle, angle) < 0.5 then last.alpha = last.alpha + alpha
+		else
+			drawing.last = { angle = angle, alpha = alpha }
+			table.insert(drawing.arcs, drawing.last)
+		end
+	end
+end
+
+local function isBlank(c) return #c.state.shown.arcs == 0 and #c.state.shown.icons == 0 end
+
+--- Waits until nothing has been drawn for a moment.
+local function untilBlank(c)
+	local quietSince = getTimestampMs()
+	return Wait.untilTrue(function()
+		if not isBlank(c) then quietSince = getTimestampMs() end
+		return getTimestampMs() - quietSince > 300
+	end, 10)
+end
+
+--- Starts recording. c.state.shown always holds the cues of the last whole frame.
+local function watch(c)
+	local drawing = newDrawing()
+	c.state.shown = drawing
+	Kit.replace(ISUIElement, "drawTextureAllPoint",
+		function(original, self, texture, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, a)
+			local name = texture and tostring(texture:getName()) or ""
+			if string.find(name, "DSC_", 1, true) then
+				record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, a)
+			end
+			return original(self, texture, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, a)
+		end)
+	-- Not on a tick: the game can tick without redrawing its interface, which would look like no cues.
+	Kit.listen("OnPostUIDraw", function()
+		c.state.shown = drawing
+		drawing = newDrawing()
+	end)
+	-- The last case's cues have to be gone first.
+	return untilBlank(c)
+end
+
+local function near(list, angle, tolerance)
+	for _, cue in ipairs(list) do
+		if cue.angle and gap(cue.angle, angle) <= tolerance then return cue end
+	end
+	return nil
+end
+
+local function arcs(c) return #c.state.shown.arcs end
+local function icons(c) return #c.state.shown.icons end
+
+local function iconNames(c)
+	local names = {}
+	for _, cue in ipairs(c.state.shown.icons) do table.insert(names, cue.icon) end
+	table.sort(names)
+	return table.concat(names, ",")
+end
+
+------------------------------------------------------------------ making things happen
+
+--- A zombie that stands still, so the direction to it doesn't change.
+local function stillZombie(dx, dy)
+	local zombie = Kit.zombie(dx, dy)
+	zombie:setUseless(true)
+	return zombie
+end
+
+--- Makes a world sound on the tile a character stands on.
+local function soundAt(character, radius, source)
+	addSound(source, math.floor(character:getX()), math.floor(character:getY()), math.floor(character:getZ()),
+		radius, radius)
+end
+
+--- Has a zombie make a noise at once, instead of waiting for its next groan.
+local function groan(zombie) soundAt(zombie, QUIET, zombie) end
+
+local function remove(zombie)
+	zombie:removeFromWorld()
+	zombie:removeFromSquare()
+end
+
+local function setOption(id, value)
+	local option = PZAPI.ModOptions:getOptions("DirectionalSoundCues"):getOption(id)
+	local before = option:getValue()
+	option:setValue(value)
+	Kit.onCleanup(function() option:setValue(before) end)
+end
+
+--- Keeps the game's own report of each sound that passes the test.
+local function hearReal(c, matches)
+	Kit.listen("OnWorldSound", function(x, y, z, radius, volume, source)
+		if matches(radius, source) then
+			c.state.heard = { x = x + 0.5, y = y + 0.5, radius = radius, volume = volume }
+		end
+	end)
+end
+
+--- Checks that the one icon on screen is this one, pointing at the sound the game reported.
+local function checkRealIcon(c, icon)
+	if not c:check(c.state.heard ~= nil, "the game made the sound") then return end
+	local heard = c.state.heard
+	c:evidence("radius", heard.radius)
+	c:evidence("volume", heard.volume)
+	c:equal(icon, iconNames(c), "it gets one " .. icon .. " icon")
+	c:check(near(c.state.shown.icons, angleTo(heard.x, heard.y), 5) ~= nil, "the icon points at it")
+	c:equal(0, arcs(c), "it gets no arc")
+end
+
+--- The nearest square around the player, from `from` to `to` tiles out, where find returns something.
+local function searchAround(from, to, find)
+	local px, py = math.floor(getPlayer():getX()), math.floor(getPlayer():getY())
+	for distance = from, to do
+		for dx = -distance, distance do
+			for dy = -distance, distance do
+				if math.max(math.abs(dx), math.abs(dy)) == distance then
+					local square = getCell():getGridSquare(px + dx, py + dy, 0)
+					local found = square and find(square)
+					if found then return found, square end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+------------------------------------------------------------------ cases
+
+ZomboidDevTests.batch {
+	id = "cues",
+	-- 1 is "Never": the game's own helicopter, distant gunfights and house alarms would add icons.
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{
+			-- Until a texture has loaded, the game draws a red checkerboard in its place. This has to
+			-- stay the first case, because the art is loaded by the time any later one runs.
+			id = "cues.no-placeholder-art",
+			steps = {
+				function(c)
+					local drawn = { ready = 0, notReady = 0 }
+					c.state.drawn = drawn
+					c:evidence("artLoadedAtStart", getTexture("media/textures/DSC_icon_loud.png"):isReady())
+					Kit.replace(ISUIElement, "drawTextureAllPoint", function(original, self, texture, ...)
+						if texture and string.find(tostring(texture:getName()), "DSC_", 1, true) then
+							local key = texture:isReady() and "ready" or "notReady"
+							drawn[key] = drawn[key] + 1
+						end
+						return original(self, texture, ...)
+					end)
+					Kit.sound(10, 0, LOUD)
+					groan(stillZombie(-6, 0))
+					return Wait.seconds(2)
+				end,
+				function(c)
+					Kit.sound(10, 0, LOUD)
+					return Wait.untilTrue(function() return c.state.drawn.ready > 0 end, 10)
+				end,
+				function(c)
+					c:evidence("drawsBeforeLoaded", c.state.drawn.notReady)
+					c:check(not c.timedOut, "cues are drawn once their art has loaded")
+					c:equal(0, c.state.drawn.notReady, "nothing is drawn before its art has loaded")
+				end,
+			},
+		},
+
+		-- Arcs
+		{
+			id = "cues.arc-directions",
+			steps = {
+				watch,
+				function(c)
+					c.state.zombies = {}
+					for _, at in ipairs({ { 8, 0 }, { 0, 8 }, { 7, 7 }, { 7, -7 }, { -7, -7 } }) do
+						table.insert(c.state.zombies, stillZombie(at[1], at[2]))
+					end
+					for _, zombie in ipairs(c.state.zombies) do groan(zombie) end
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(5, arcs(c), "five zombies in five directions give five arcs")
+					c:equal(0, icons(c), "zombies give no icons")
+					for i, zombie in ipairs(c.state.zombies) do
+						c:check(near(c.state.shown.arcs, angleTo(zombie:getX(), zombie:getY()), 4) ~= nil,
+							"an arc points at zombie " .. i)
+					end
+					Kit.sound(-10, 3, LOUD)
+					return Wait.seconds(0.8)
+				end,
+				function() return Kit.screenshot("arcs-and-icon") end,
+				function(c) c:equal(1, icons(c), "a loud noise adds an icon") end,
+			},
+		},
+		{
+			id = "cues.arc-steady-then-fades",
+			steps = {
+				watch,
+				function(c)
+					c.state.zombie = stillZombie(5, 0)
+					groan(c.state.zombie)
+					return Wait.seconds(0.4)
+				end,
+				function(c)
+					c.state.lowest = 1
+					Kit.listen("OnTickEvenPaused", function()
+						if c.state.held then return end
+						local arc = c.state.shown.arcs[1]
+						c.state.lowest = math.min(c.state.lowest, arc and arc.alpha or 0)
+					end)
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					c.state.held = true
+					c:evidence("lowestAlpha", c.state.lowest)
+					c:check(c.state.lowest > 0.2, "the arc stays solid for its first second")
+					remove(c.state.zombie)
+					return Wait.untilTrue(function() return arcs(c) == 0 end, 4)
+				end,
+				function(c) c:check(not c.timedOut, "it fades once the zombie is gone") end,
+			},
+		},
+		{
+			id = "cues.nearby-zombies-share-an-arc",
+			steps = {
+				watch,
+				function()
+					groan(stillZombie(8, 0))
+					groan(stillZombie(8, 1))
+					return Wait.seconds(0.6)
+				end,
+				function(c) c:equal(1, arcs(c), "two zombies in almost the same direction share one arc") end,
+			},
+		},
+		{
+			id = "cues.zombie-voice",
+			steps = {
+				watch,
+				function(c)
+					c.state.zombie = Kit.zombie(5, 0)
+					return Wait.untilTrue(function() return arcs(c) > 0 end, 30)
+				end,
+				function(c)
+					if not c:check(not c.timedOut, "a zombie five tiles away gets an arc within 30 seconds") then return end
+					return Wait.seconds(0.3)
+				end,
+				function(c)
+					local zombie = c.state.zombie
+					c:check(near(c.state.shown.arcs, angleTo(zombie:getX(), zombie:getY()), 25) ~= nil,
+						"the arc points at the zombie")
+				end,
+			},
+		},
+
+		-- Icons
+		{
+			id = "cues.icon-directions",
+			steps = {
+				watch,
+				function()
+					Kit.sound(10, 0, LOUD)
+					Kit.sound(0, 10, LOUD)
+					Kit.sound(-10, -10, LOUD)
+					return Wait.seconds(0.8)
+				end,
+				function(c)
+					c:equal("loud,loud,loud", iconNames(c), "three loud noises give three icons")
+					c:equal(0, arcs(c), "loud noises give no arcs")
+					for name, angle in pairs({ east = EAST, south = SOUTH, northwest = NORTHWEST }) do
+						c:check(near(c.state.shown.icons, angle, 3) ~= nil, "an icon points " .. name)
+					end
+					local width, height = getCore():getScreenWidth(), getCore():getScreenHeight()
+					local margin = EDGE_MARGIN * height / 1440
+					-- On the left, the game's button bar can push icons further in.
+					local bar = getPlayerData(0).equipped:getRight() + BUTTON_BAR_GAP * height / 1440
+					local shift = math.max(bar - margin, 0)
+					for i, icon in ipairs(c.state.shown.icons) do
+						local inset = math.min(icon.x - shift, icon.y, width - icon.x, height - icon.y)
+						c:near(margin, inset, 2, "icon " .. i .. " sits just inside the screen edge")
+					end
+				end,
+			},
+		},
+		{
+			id = "cues.icon-clear-of-buttons",
+			steps = {
+				watch,
+				function()
+					Kit.sound(-10, 10, LOUD)
+					return Wait.seconds(0.8)
+				end,
+				function() return Kit.screenshot("icon-beside-buttons") end,
+				function(c)
+					local bar = getPlayerData(0).equipped
+					c:check(bar:getIsVisible(), "the game's button bar is showing")
+					local icon = near(c.state.shown.icons, LEFT, 3)
+					if not c:check(icon ~= nil, "a noise to the left gets an icon on the left") then return end
+					c:evidence("barRight", bar:getRight())
+					c:evidence("iconLeft", icon.left)
+					c:check(icon.left > bar:getRight(), "the icon and its backing are clear of the button bar")
+					c:check(icon.x < getCore():getScreenWidth() / 4, "it is still near the left edge")
+				end,
+			},
+		},
+		{
+			id = "cues.icon-limit",
+			steps = {
+				watch,
+				function()
+					Kit.sound(0, -30, LOUD)
+					Kit.sound(-20, 0, LOUD)
+					Kit.sound(0, 14, LOUD)
+					Kit.sound(10, 0, LOUD)
+					return Wait.seconds(1.2)
+				end,
+				function(c)
+					c:equal(3, icons(c), "four loud noises show three icons")
+					c:check(near(c.state.shown.icons, -26.6, 5) == nil, "the farthest one is left out")
+				end,
+			},
+		},
+		{
+			id = "cues.icon-merging",
+			steps = {
+				watch,
+				function()
+					Kit.sound(10, 0, LOUD)
+					Kit.sound(10, 1, LOUD)
+					groan(stillZombie(6, 0))
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(1, icons(c), "two loud noises in almost the same direction share one icon")
+					c:equal(1, arcs(c), "a zombie in that direction keeps its own arc")
+				end,
+			},
+		},
+		{
+			id = "cues.icon-pulses-holds-fades",
+			steps = {
+				watch,
+				function(c)
+					c.state.biggest = 0
+					Kit.listen("OnTickEvenPaused", function()
+						local icon = c.state.shown.icons[1]
+						if icon then c.state.biggest = math.max(c.state.biggest, icon.size) end
+					end)
+					Kit.sound(10, 0, LOUD)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local icon = c.state.shown.icons[1]
+					if not c:check(icon ~= nil, "the icon is still there after two seconds") then return end
+					c:evidence("alphaAtTwoSeconds", icon.alpha)
+					c:check(icon.alpha > 0.7, "it is still solid")
+					c:check(c.state.biggest > icon.size * 1.2, "it started larger, as a pulse")
+					return Wait.seconds(2.5)
+				end,
+				function(c) c:equal(0, icons(c), "it has faded 4.5 seconds after a single noise") end,
+			},
+		},
+		{
+			id = "cues.icon-floors",
+			steps = {
+				watch,
+				function()
+					Kit.sound(8, 0, LOUD, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					local icon = c.state.shown.icons[1]
+					c:equal("up", icon and icon.floor, "a noise upstairs gets an up mark")
+					return untilBlank(c)
+				end,
+				function()
+					Kit.sound(0, 8, LOUD, -1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					local icon = c.state.shown.icons[1]
+					c:equal("down", icon and icon.floor, "a noise downstairs gets a down mark")
+					return untilBlank(c)
+				end,
+				function()
+					Kit.sound(8, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					local icon = c.state.shown.icons[1]
+					c:check(icon ~= nil and icon.floor == nil, "a noise on the same floor gets no mark")
+				end,
+			},
+		},
+		{
+			id = "cues.pause-freezes",
+			steps = {
+				watch,
+				function()
+					Kit.sound(10, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function()
+					Kit.pause()
+					return Wait.seconds(5)
+				end,
+				function(c)
+					c:equal(1, icons(c), "the icon is still there after five paused seconds")
+					Kit.resume()
+					return untilBlank(c)
+				end,
+				function(c) c:check(not c.timedOut, "it fades once the game runs again") end,
+			},
+		},
+		{
+			id = "cues.hearing",
+			steps = {
+				watch,
+				function()
+					Kit.sound(LOUD + 10, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(0, icons(c), "a noise that doesn't carry this far shows nothing")
+					Kit.sound(20, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(1, icons(c), "normal hearing shows a loud noise 20 tiles away")
+					return untilBlank(c)
+				end,
+				function(c)
+					Kit.addTrait(CharacterTrait.HARD_OF_HEARING)
+					c.state.sounds = {}
+					Kit.listen("OnWorldSound", function(x, y, z, radius, volume, source)
+						table.insert(c.state.sounds, table.concat({ x - math.floor(getPlayer():getX()),
+							y - math.floor(getPlayer():getY()), z, radius, volume, tostring(source) }, " "))
+					end)
+					Kit.sound(20, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:evidence("soundsWhileHardOfHearing", c.state.sounds)
+					c:evidence("iconsWhileHardOfHearing", iconNames(c))
+					c:evidence("hasTrait", getPlayer():hasTrait(CharacterTrait.HARD_OF_HEARING))
+					c:evidence("hearingModifier", getPlayer():getHearDistanceModifier())
+					c:equal(0, icons(c), "Hard of Hearing does not")
+					return untilBlank(c)
+				end,
+				function(c)
+					Kit.addTrait(CharacterTrait.DEAF)
+					Kit.sound(5, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c) c:equal(0, icons(c), "a deaf character gets nothing even up close") end,
+			},
+		},
+		{
+			id = "cues.everyday-is-optional",
+			steps = {
+				watch,
+				function()
+					Kit.sound(10, 0, QUIET)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "an everyday noise shows nothing by default")
+					setOption("everyday", true)
+					Kit.sound(10, 0, QUIET)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("noise", iconNames(c), "it gets an icon once the option is on")
+					return untilBlank(c)
+				end,
+				function()
+					setOption("danger", false)
+					Kit.sound(10, 0, LOUD)
+					return Wait.seconds(0.6)
+				end,
+				function(c) c:check(isBlank(c), "a loud noise shows nothing with its option off") end,
+			},
+		},
+
+		-- NPCs that a mod builds out of zombies, as Stay With Me does
+		{
+			id = "cues.npc-is-not-a-zombie",
+			steps = {
+				watch,
+				function(c)
+					c.state.body = stillZombie(5, 0)
+					groan(c.state.body)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(1, arcs(c), "a plain zombie gets an arc")
+					c.state.body:setVariable("SurvivorNPC", true)
+					return untilBlank(c)
+				end,
+				function(c)
+					c:check(not c.timedOut, "the arc goes once the body belongs to an NPC")
+					groan(c.state.body)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "an NPC making noise shows nothing by default")
+					setOption("people", true)
+					groan(c.state.body)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("person", iconNames(c), "it gets a person icon once that option is on")
+					c:equal(0, arcs(c), "and still no arc")
+				end,
+			},
+		},
+		{
+			id = "cues.npc-gunshot",
+			steps = {
+				watch,
+				function(c)
+					c.state.close, c.state.far = stillZombie(5, 0), stillZombie(25, -25)
+					c.state.close:setVariable("SurvivorNPC", true)
+					c.state.far:setVariable("SurvivorNPC", true)
+					return Wait.seconds(1)
+				end,
+				function(c)
+					local npc = c.state.close
+					c:check(npc:isOnScreen(), "the close NPC is on screen")
+					soundAt(npc, 45, nil)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "a shot from an NPC you can see shows nothing")
+					Kit.sound(25, -20, 45)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "the same noise with no NPC there shows nothing")
+					local npc = c.state.far
+					c:check(not npc:isOnScreen(), "the far NPC is off screen")
+					soundAt(npc, 45, nil)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("gun", iconNames(c), "a shot from an NPC off screen gets a gun icon")
+					local npc = c.state.far
+					c:check(near(c.state.shown.icons, angleTo(npc:getX(), npc:getY()), 5) ~= nil, "it points at the NPC")
+				end,
+			},
+		},
+
+		-- Sounds the game makes itself. The helicopter is imitated, because a real one takes too long
+		-- to arrive.
+		{
+			id = "cues.helicopter-imitated",
+			steps = {
+				watch,
+				function()
+					Kit.sound(60, 0, 500)
+					return Wait.seconds(0.6)
+				end,
+				function(c) c:equal("helicopter", iconNames(c), "a helicopter gets its own icon") end,
+			},
+		},
+		{
+			id = "cues.real-distant-gunfight",
+			steps = {
+				watch,
+				function(c)
+					hearReal(c, function(radius) return radius >= 100 end)
+					getAmbientStreamManager():doGunEvent()
+					return Wait.seconds(0.6)
+				end,
+				function(c) checkRealIcon(c, "gun") end,
+			},
+		},
+		{
+			id = "cues.real-car-horn",
+			steps = {
+				watch,
+				function(c)
+					hearReal(c, function(_, source) return source ~= nil and instanceof(source, "BaseVehicle") end)
+					local car = searchAround(8, 20, function(square)
+						if not square:isOutside() or not square:isFree(false) then return nil end
+						return addVehicleDebug("Base.CarNormal", IsoDirections.E, nil, square)
+					end)
+					assert(car, "no room for a car nearby")
+					Kit.onCleanup(function() car:permanentlyRemove() end)
+					c.state.car = car
+					return Wait.seconds(1)
+				end,
+				function(c)
+					c:check(isBlank(c), "a parked car shows nothing")
+					c.state.car:onHornStart()
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c.state.car:onHornStop()
+					checkRealIcon(c, "vehicle")
+				end,
+			},
+		},
+		{
+			id = "cues.real-window",
+			steps = {
+				watch,
+				function(c)
+					hearReal(c, function(_, source) return source == nil end)
+					local window, square = searchAround(1, 60, function(square)
+						local found = square:getWindow()
+						return found and not found:isSmashed() and found or nil
+					end)
+					assert(window, "no window nearby")
+					c.state.window = window
+					return Kit.teleport(square:getX() + 5, square:getY() + 3, 0)
+				end,
+				function(c)
+					if not c:check(not c.timedOut, "the player is near a window") then return end
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					c.state.heard = nil
+					c.state.window:smashWindow(false, false)
+					return Wait.seconds(0.6)
+				end,
+				function(c) checkRealIcon(c, "glass") end,
+			},
+		},
+		{
+			-- Has to stay last. Nothing can stop a house alarm once it rings.
+			id = "cues.real-house-alarm",
+			steps = {
+				watch,
+				function(c)
+					hearReal(c, function(radius, source) return source ~= nil and radius >= 100 end)
+					local room = searchAround(12, 60, function(square) return square:getRoom() end)
+					assert(room, "no building nearby")
+					getAmbientStreamManager():doAlarm(room:getRoomDef(), true)
+					return Wait.seconds(1)
+				end,
+				function(c)
+					checkRealIcon(c, "alarm")
+					return Kit.screenshot("house-alarm")
+				end,
+				function() return Wait.seconds(4) end,
+				function(c) c:equal("alarm", iconNames(c), "the icon stays while the alarm rings") end,
+			},
+		},
+	},
+}
