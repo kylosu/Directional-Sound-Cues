@@ -1,5 +1,6 @@
 -- In-game tests for Directional Sound Cues. They watch what the mod draws, not its internals.
--- Arcs around the character are zombies. Icons near the screen edge are everything else.
+-- Arcs around the character are zombies, smooth or claw marks, some with a mark beside them.
+-- Soundwaves are electronics. Icons near the screen edge are everything else.
 
 require "ZomboidDevTests"
 require "ISUI/ISUIElement"
@@ -30,14 +31,37 @@ local function angleTo(x, y)
 	return math.deg(math.atan2((dx + dy) / 2, dx - dy))
 end
 
-local function newDrawing() return { arcs = {}, icons = {}, last = nil } end
+local function newDrawing() return { arcs = {}, waves = {}, icons = {}, last = nil } end
 
-local function record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, alpha)
+--- A cue is drawn as several blended textures at one angle. Claw and smooth ones cross-fade, so the
+--- one drawn more strongly says which it is.
+local function addSmear(drawing, list, kind, angle, alpha, r, g, b)
+	local cue = list[#list]
+	if not (cue and cue == drawing.last and not cue.mark and not cue.floor and gap(cue.angle, angle) < 0.5) then
+		cue = { angle = angle, alpha = 0, smooth = 0, claw = 0, wave = 0, r = r, g = g, b = b }
+		table.insert(list, cue)
+		drawing.last = cue
+	end
+	cue.alpha = cue.alpha + alpha
+	cue[kind] = cue[kind] + alpha
+	cue.kind = cue.wave > 0 and "wave" or cue.claw > cue.smooth and "claw" or "smooth"
+end
+
+local function record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, alpha)
 	local icon = string.match(name, "DSC_icon_(%a+)")
+	local mark = string.match(name, "DSC_mark_(%a+)")
 	if icon then
 		drawing.last = { icon = icon, x = (x1 + x3) / 2, y = (y1 + y3) / 2, size = x2 - x1, alpha = alpha,
-			left = drawing.discLeft }
+			left = drawing.discLeft, r = r, g = g, b = b }
 		table.insert(drawing.icons, drawing.last)
+	elseif mark then
+		-- Each mark is drawn twice, a black shadow and then the colour one. A barely visible mark can
+		-- come before its arc is drawn at all.
+		local cue = drawing.last
+		if cue and cue.kind and r + g + b > 0 and alpha >= 0.005 then
+			cue.mark = mark
+			cue.markColour = { r = r, g = g, b = b }
+		end
 	elseif string.find(name, "DSC_floor", 1, true) then
 		local cue = drawing.last
 		if not cue then return end
@@ -48,25 +72,40 @@ local function record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, alpha)
 		drawing.discLeft = x1 -- the dark backing, drawn just before its icon
 	else
 		local angle = outwardAngle(x1, y1, x2, y2, x3, y3, x4, y4)
-		-- Each arc is two blended textures at the same angle.
-		local last = drawing.arcs[#drawing.arcs]
-		if last and gap(last.angle, angle) < 0.5 then last.alpha = last.alpha + alpha
+		if string.find(name, "DSC_device_", 1, true) then
+			addSmear(drawing, drawing.waves, "wave", angle, alpha, r, g, b)
 		else
-			drawing.last = { angle = angle, alpha = alpha }
-			table.insert(drawing.arcs, drawing.last)
+			local kind = string.find(name, "DSC_hunt_", 1, true) and "claw" or "smooth"
+			addSmear(drawing, drawing.arcs, kind, angle, alpha, r, g, b)
 		end
 	end
 end
 
-local function isBlank(c) return #c.state.shown.arcs == 0 and #c.state.shown.icons == 0 end
+local function isBlank(c)
+	local shown = c.state.shown
+	return #shown.arcs == 0 and #shown.waves == 0 and #shown.icons == 0
+end
 
---- Waits until nothing has been drawn for a moment.
-local function untilBlank(c)
+--- Waits until nothing has been drawn for a moment, and until ready returns true if given.
+local function untilBlank(c, ready, limit)
 	local quietSince = getTimestampMs()
 	return Wait.untilTrue(function()
 		if not isBlank(c) then quietSince = getTimestampMs() end
-		return getTimestampMs() - quietSince > 300
-	end, 10)
+		return getTimestampMs() - quietSince > 300 and (ready == nil or ready())
+	end, limit or 10)
+end
+
+local ART = { "near", "mid", "far", "hunt_near", "hunt_mid", "hunt_far", "device_near", "device_mid",
+	"device_far", "floor", "disc", "mark_window", "mark_door", "mark_windowboarded", "mark_doorboarded",
+	"mark_bang", "mark_ring", "icon_gun", "icon_alarm", "icon_vehicle", "icon_helicopter", "icon_glass",
+	"icon_door", "icon_loud", "icon_noise", "icon_person", "icon_animal", "icon_machine" }
+
+--- The mod draws nothing until all its art has loaded, so a batch's first case has to wait for it.
+local function isArtReady()
+	for _, name in ipairs(ART) do
+		if not getTexture("media/textures/DSC_" .. name .. ".png"):isReady() then return false end
+	end
+	return true
 end
 
 local function setOption(id, value)
@@ -86,7 +125,7 @@ local function watch(c)
 		function(original, self, texture, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, a)
 			local name = texture and tostring(texture:getName()) or ""
 			if string.find(name, "DSC_", 1, true) then
-				record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, a)
+				record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, a)
 			end
 			return original(self, texture, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, a)
 		end)
@@ -96,7 +135,7 @@ local function watch(c)
 		drawing = newDrawing()
 	end)
 	-- The last case's cues have to be gone first.
-	return untilBlank(c)
+	return untilBlank(c, isArtReady, 30)
 end
 
 local function near(list, angle, tolerance)
@@ -174,6 +213,111 @@ local function searchAround(from, to, find)
 		end
 	end
 	return nil
+end
+
+--- Whether the square and everything within `radius` of it is empty ground under the sky.
+local function isOpenAround(square, radius)
+	for dx = -radius, radius do
+		for dy = -radius, radius do
+			local other = getCell():getGridSquare(square:getX() + dx, square:getY() + dy, 0)
+			if not other or not other:isOutside() or not other:isFree(false) or other:isVehicleIntersecting() then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+--- Moves the player to open ground, so nothing blocks the view and there is room to build.
+local function openGround()
+	local _, square = searchAround(0, 60, function(found) return isOpenAround(found, 5) end)
+	assert(square, "no open ground nearby")
+	return Kit.teleport(square:getX(), square:getY(), 0)
+end
+
+local function squareAt(dx, dy)
+	local player = getPlayer()
+	return getCell():getGridSquare(math.floor(player:getX()) + dx, math.floor(player:getY()) + dy,
+		math.floor(player:getZ()))
+end
+
+local function addObject(square, object)
+	square:AddSpecialObject(object)
+	Kit.onCleanup(function() square:transmitRemoveItemFromSquare(object) end)
+	return object
+end
+
+local function addPlank(opening)
+	local barricade = IsoBarricade.AddBarricadeToObject(opening, getPlayer())
+	barricade:addPlank(nil, nil)
+	Kit.onCleanup(function() barricade:getSquare():transmitRemoveItemFromSquare(barricade) end)
+end
+
+--- Builds a "window", "door", "windowboarded", "doorboarded" or "shelves" at a tile offset. It is tough
+--- enough to stand up to a zombie for a whole case.
+local function build(kind, dx, dy)
+	local square = squareAt(dx, dy)
+	local object
+	if string.find(kind, "window", 1, true) then
+		object = IsoWindow.new(getCell(), square, getSprite("fixtures_windows_01_1"), true)
+		object:setIsLocked(true)
+	elseif string.find(kind, "door", 1, true) then
+		object = IsoDoor.new(getCell(), square, getSprite("fixtures_doors_01_1"), true)
+		object:setIsLocked(true)
+	else
+		object = IsoThumpable.new(getCell(), square, "carpentry_02_68", false)
+		object:setIsThumpable(true)
+		object:setMaxHealth(100000)
+	end
+	object:setHealth(100000)
+	addObject(square, object)
+	if string.find(kind, "boarded", 1, true) then addPlank(object) end
+	return object
+end
+
+--- A still zombie that bangs on the object, from the tile at this offset.
+local function thumpingZombie(dx, dy, object)
+	local zombie = stillZombie(dx, dy)
+	zombie:setThumpTarget(object)
+	-- The game drops the target now and then.
+	Kit.listen("OnTick", function()
+		if not zombie:getThumpTarget() then zombie:setThumpTarget(object) end
+	end)
+	Kit.onCleanup(function() zombie:setThumpTarget(nil) end)
+	return zombie
+end
+
+--- A still zombie that is after the player.
+local function huntingZombie(dx, dy)
+	local zombie = stillZombie(dx, dy)
+	zombie:setTarget(getPlayer())
+	Kit.listen("OnTick", function()
+		if not zombie:getTarget() then zombie:setTarget(getPlayer()) end
+	end)
+	Kit.onCleanup(function() zombie:setTarget(nil) end)
+	return zombie
+end
+
+--- A battery radio, switched on, at a tile offset.
+local function playingRadio(dx, dy)
+	local square = squareAt(dx, dy)
+	local radio = addObject(square, IsoRadio.new(getCell(), square, getSprite("appliances_radio_01_0")))
+	local data = radio:getDeviceData()
+	data:setIsBatteryPowered(true)
+	data:setHasBattery(true)
+	data:setPower(1)
+	data:setDeviceVolume(0.8)
+	data:setIsTurnedOn(true)
+	Kit.onCleanup(function()
+		data:setIsTurnedOn(false)
+		data:cleanSoundsAndEmitter()
+	end)
+	return radio
+end
+
+--- The cue in the list pointing at a character.
+local function cueAt(list, character, tolerance)
+	return near(list, angleTo(character:getX(), character:getY()), tolerance or 12)
 end
 
 ------------------------------------------------------------------ cases
@@ -695,6 +839,186 @@ ZomboidDevTests.batch {
 				end,
 				function() return Wait.seconds(4) end,
 				function(c) c:equal("alarm", iconNames(c), "the icon stays while the alarm rings") end,
+			},
+		},
+	},
+}
+
+ZomboidDevTests.batch {
+	id = "features",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{
+			id = "features.hunting-claws",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.calm, c.state.hunting = stillZombie(6, 0), huntingZombie(-6, 0)
+					return Wait.ticks(10)
+				end,
+				function(c)
+					groan(c.state.calm)
+					groan(c.state.hunting)
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					c:check(c.state.calm:getTarget() == nil, "setup: the calm zombie has no target")
+					c:check(c.state.hunting:getTarget() ~= nil, "setup: the hunting zombie has a target")
+					c:evidence("huntingState", c.state.hunting:getActionStateName())
+					local calm = cueAt(c.state.shown.arcs, c.state.calm)
+					local hunting = cueAt(c.state.shown.arcs, c.state.hunting)
+					c:equal("smooth", calm and calm.kind, "a calm zombie gets a smooth arc")
+					c:equal("claw", hunting and hunting.kind, "a hunting zombie gets claw marks")
+					return Kit.screenshot("claw-marks")
+				end,
+			},
+		},
+		{
+			id = "features.marks",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.banging = {
+						{ build = "window", mark = "window", dx = 4, dy = 0 },
+						{ build = "door", mark = "door", dx = 0, dy = 4 },
+						{ build = "windowboarded", mark = "windowboarded", dx = -4, dy = 0 },
+						{ build = "doorboarded", mark = "doorboarded", dx = 4, dy = 4 },
+						{ build = "shelves", mark = "bang", dx = 0, dy = -4 },
+					}
+					for _, at in ipairs(c.state.banging) do
+						at.zombie = thumpingZombie(at.dx, at.dy, build(at.build, at.dx, at.dy))
+					end
+					return Wait.untilTrue(function()
+						for _, at in ipairs(c.state.banging) do
+							if at.zombie:getActionStateName() ~= "thump" then return false end
+						end
+						return true
+					end, 10)
+				end,
+				function(c)
+					for _, at in ipairs(c.state.banging) do
+						c:evidence(at.build .. "Target", tostring(at.zombie:getThumpTarget()))
+						c:equal("thump", at.zombie:getActionStateName(), "setup: a zombie bangs on the " .. at.build)
+						groan(at.zombie)
+					end
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					c:equal(5, arcs(c), "five banging zombies give five arcs, and their marks add none")
+					for _, at in ipairs(c.state.banging) do
+						local arc = cueAt(c.state.shown.arcs, at.zombie)
+						c:equal(at.mark, arc and arc.mark, "banging on the " .. at.build .. " gets its mark")
+					end
+					return Kit.screenshot("marks")
+				end,
+			},
+		},
+		{
+			id = "features.hide-seen",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					local player = getPlayer()
+					player:faceLocationF(player:getX() + 10, player:getY())
+					c.state.seen, c.state.unseen = stillZombie(6, 0), stillZombie(-6, 0)
+					return Wait.seconds(1.5)
+				end,
+				function(c)
+					local seen, unseen = c.state.seen, c.state.unseen
+					c:check(seen:isOnScreen() and unseen:isOnScreen(), "setup: both zombies are on screen")
+					c:check(seen:getCurrentSquare():isCanSee(0), "setup: the player sees the zombie in front")
+					c:check(not unseen:getCurrentSquare():isCanSee(0), "setup: the one behind is out of sight")
+					groan(seen)
+					groan(unseen)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(cueAt(c.state.shown.arcs, c.state.seen) ~= nil, "a visible zombie has an arc by default")
+					c:check(cueAt(c.state.shown.arcs, c.state.unseen) ~= nil, "so does one out of sight")
+					setOption("hideSeen", true)
+					-- Long enough for both arcs to go.
+					return Wait.seconds(2.5)
+				end,
+				function(c)
+					groan(c.state.seen)
+					groan(c.state.unseen)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(cueAt(c.state.shown.arcs, c.state.seen) == nil, "the option removes the visible zombie's arc")
+					c:check(cueAt(c.state.shown.arcs, c.state.unseen) ~= nil, "and keeps the one out of sight")
+				end,
+			},
+		},
+		{
+			id = "features.soundwave",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					-- watch turns the option off.
+					setOption("devices", true)
+					c.state.radio = playingRadio(6, 0)
+					return Wait.untilTrue(function() return near(c.state.shown.waves, EAST, 8) ~= nil end, 10)
+				end,
+				function(c)
+					local emitter = c.state.radio:getDeviceData():getEmitter()
+					c:check(emitter ~= nil and not emitter:isEmpty(), "setup: the radio is playing")
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					c:check(near(c.state.shown.waves, EAST, 8) ~= nil, "a playing radio gives a soundwave towards it")
+					c:equal(0, arcs(c), "and no arc")
+					c:equal(0, icons(c), "and no icon")
+					return Kit.screenshot("soundwave")
+				end,
+				function()
+					setOption("devices", false)
+					return Wait.seconds(3)
+				end,
+				function(c) c:equal(0, #c.state.shown.waves, "turning the option off removes it") end,
+			},
+		},
+		{
+			id = "features.breach-takes-priority",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.window = build("window", -20, 20)
+					return Wait.seconds(0.5)
+				end,
+				-- The breach is the farthest sound, so only its urgency can save it.
+				function(c)
+					Kit.sound(8, 0, LOUD)
+					Kit.sound(0, 11, LOUD)
+					Kit.sound(-10, -10, LOUD)
+					c.state.window:smashWindow(false, false)
+					return Wait.seconds(1.2)
+				end,
+				function(c)
+					c:equal("glass,loud,loud", iconNames(c), "a breach takes the place of a loud noise")
+					c:check(near(c.state.shown.icons, NORTHWEST, 5) == nil, "the farthest noise is left out")
+					return untilBlank(c)
+				end,
+				-- A window can't break twice, so another one stands in for the other order.
+				function(c)
+					c.state.second = build("window", -18, 18)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					c.state.second:smashWindow(false, false)
+					Kit.sound(8, 0, LOUD)
+					Kit.sound(0, 11, LOUD)
+					Kit.sound(-10, -10, LOUD)
+					return Wait.seconds(1.2)
+				end,
+				function(c)
+					c:equal("glass,loud,loud", iconNames(c), "closer noises don't push out a breach already showing")
+				end,
 			},
 		},
 	},
