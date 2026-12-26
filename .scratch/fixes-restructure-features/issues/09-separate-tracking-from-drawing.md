@@ -4,18 +4,18 @@
 
 **Blocked by:** 08 (Send every sound through one path)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** opus
 
 **Spec:** `.scratch/fixes-restructure-features/spec.md`
 
-- [ ] Listening and cue timing run from the game tick, whether or not the interface is drawn
-- [ ] Cues still freeze while the game is paused
-- [ ] Merging, limits, holding and fading belong to tracking, which keeps separate state for each player
-- [ ] Drawing holds no sound logic
-- [ ] The simpler fix from ticket 05 is replaced, not kept beside the new one
-- [ ] Only the first player gets cues, as before
-- [ ] Artwork, drawing maths and merge angle are unchanged
-- [ ] State from an earlier save doesn't carry over when another is loaded
-- [ ] The full in-game test suite passes without changing what any case expects
+- [x] Listening and cue timing run from the game tick, whether or not the interface is drawn
+- [x] Cues still freeze while the game is paused
+- [x] Merging, limits, holding and fading belong to tracking, which keeps separate state for each player
+- [x] Drawing holds no sound logic
+- [x] The simpler fix from ticket 05 is replaced, not kept beside the new one
+- [x] Only the first player gets cues, as before
+- [x] Artwork, drawing maths and merge angle are unchanged
+- [x] State from an earlier save doesn't carry over when another is loaded
+- [x] The full in-game test suite passes without changing what any case expects
