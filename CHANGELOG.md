@@ -2,7 +2,9 @@
 
 <!-- Agent read route: read only the newest relevant release; locate older versions by searching `^## ` headings. -->
 
-## Unreleased
+## 0.2.0 - 2026-12-26
+
+The multiplayer fixes in this release haven't been tested on a server.
 
 ### Added
 
@@ -11,16 +13,16 @@
 - Added a window or door beside the arc of a zombie that is banging on one, with a plank across it if it is barricaded. A burst of lines means the zombie is banging on something else, such as a fence or wall.
 - Added a watch beside the arc of a zombie carrying a ringing alarm, such as a player who turned.
 - Added a rule for zombies that share an arc. The most urgent mark shows, in this order: window, door, barricaded window, barricaded door, burst, watch.
-- Added a broken door icon for doors that zombies break down. They used to get the loud noise icon.
+- Added a broken door icon for doors that give way. They used to get the loud noise icon.
 - Added a blurred blue soundwave that points at TVs, radios, and ringing watches and alarm clocks. It sits inside the zombie arcs, has its own option and is on by default.
 
 ### Changed
 
-- Changed the icons for breaking windows and doors to stand out. They are always red unless you chose white cues, pulse three times, stay for at least 5 seconds, and take priority over gunshots and alarms.
+- Changed the icons for windows, doors and built objects breaking to stand out. They are always red unless you chose white cues, pulse three times, stay for at least 5 seconds, and take priority over gunshots and alarms.
 - Changed how far away you get an icon for something breaking, to match the game's audio. It was 20 tiles. Now it is up to 45 for windows and 35 for doors, and less through walls or with Hard of Hearing.
 - Changed zombies that are eating to count as calm. They get a fainter arc, and "Alert zombies only" hides them.
 - Marked Visual Sounds KA as incompatible, because running both mods shows two sets of cues.
-- Moved TVs and radios out of the machine icons, which now cover generators, jukeboxes and laundry machines.
+- Moved TVs and radios out of the machine icons, which now cover generators and laundry machines.
 - Moved ringing watches and alarm clocks out of the everyday icons. They can now be heard from up to 60 tiles away instead of a few, to match the game's audio.
 
 ### Fixed
@@ -31,11 +33,10 @@
 - Fixed an icon showing when you shoot through a window. The mod judges this from your aim just after you fire, so it can miss some shots.
 - Fixed smashed car windows showing the loud noise icon instead of glass.
 - Fixed house alarms showing as gunshots in multiplayer. The icon can start as a gun and turns into an alarm when the sound repeats.
-- Fixed horns, car alarms and sirens showing as other loud noises in multiplayer, and jukeboxes not counting as machines. Your own vehicle's horn and siren get no icon.
+- Fixed horns, car alarms and sirens showing as other loud noises in multiplayer. Your own vehicle's horn and siren get no icon.
 - Fixed car alarms showing as other loud noises as they start. Your own vehicle's alarm gets no icon.
 - Fixed no breaking icon in multiplayer when another player breaks a door or something built.
 - Fixed some noises from calm zombies showing as full-strength arcs, even with "Alert zombies only" on. The option now hides them, and with all zombies shown they get the fainter arc.
-- Note that none of the multiplayer fixes have been tested on a server.
 
 ## 0.1.0 - 2026-12-25
 

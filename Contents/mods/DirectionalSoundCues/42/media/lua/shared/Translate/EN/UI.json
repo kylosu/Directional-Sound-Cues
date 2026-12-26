@@ -36,7 +36,7 @@
     "UI_DSC_Animals": "Icons: animals",
     "UI_DSC_AnimalsTip": "Animal calls and footsteps.",
     "UI_DSC_Machines": "Icons: machines",
-    "UI_DSC_MachinesTip": "Running generators, jukeboxes and laundry machines.",
+    "UI_DSC_MachinesTip": "Running generators and laundry machines. Jukeboxes don't show in single-player.",
     "UI_DSC_Everyday": "Icons: everyday noises",
     "UI_DSC_EverydayTip": "Doors, passing cars, thunder and other harmless noises.",
     "UI_DSC_ShowNumber": "Show distance in tiles"

@@ -1,0 +1,103 @@
+# Directional Sound Cues
+
+A Project Zomboid mod that shows where sounds come from. Arcs around your character point at zombies you can hear, and small icons near the edge of the screen show gunshots, alarms and other loud noises.
+
+It needs Build 42.20 or later.
+
+## Cues
+
+### Zombies
+
+An arc points at each zombie that is close enough to hear, including zombies behind walls. Close zombies get wide red arcs and distant ones get thin pale arcs. Calm zombies are fainter than alert ones, and walls shorten the range. Zombies in the same direction share an arc.
+
+Claw marks replace the smooth arc when a zombie is chasing or attacking someone. In multiplayer, that can be another player.
+
+A small picture beside an arc shows what else the zombie is doing:
+
+| Picture | Meaning |
+| --- | --- |
+| Window or door | It is banging on one. A plank across means it is barricaded. |
+| Burst of lines | It is banging on something else, such as a fence or wall. |
+| Watch | It carries a ringing alarm. |
+
+When zombies share an arc, one picture shows, in this order: window, door, barricaded window, barricaded door, burst, watch.
+
+### Electronics
+
+A blurred blue soundwave, inside the zombie arcs, points at TVs, radios, and ringing watches and alarm clocks. Ones you carry are left out, as is the radio in your own vehicle.
+
+### Icons
+
+Icons near the edge of the screen show:
+
+- gunshots, alarms, car horns, sirens, helicopters and other loud noises
+- windows, doors and built objects breaking
+
+At most three icons show at a time. Breaking icons come first, are red unless you chose white cues, pulse three times and stay for at least 5 seconds. A window can be heard breaking up to 45 tiles away and a door up to 35, less through walls or with Hard of Hearing.
+
+You can also turn on icons for other people, animals, machines (running generators and laundry machines) and everyday noises such as doors, passing cars and thunder.
+
+NPCs from Stay With Me count as people instead of zombies. Their gunshots show an icon unless the NPC is on your screen.
+
+### Floors and hearing
+
+An arrowhead beside a cue means the sound is on a floor above or below.
+
+Cues shade from near to far according to your character's hearing. With normal hearing the scale runs to 40 tiles. Keen Hearing stretches it, and Hard of Hearing shortens it and cuts how far you pick up sounds. Anything worn over the ears changes the shading but doesn't hide cues.
+
+## Options
+
+Change these in the game under Options, then Mods.
+
+| Option | Choices | Default |
+| --- | --- | --- |
+| Strength | Faint, Normal, Strong | Normal |
+| Distance from character | Close, Medium, Far, Very far | Medium |
+| Time on screen (how long an arc stays after the last sound) | Short (0.5 seconds), Normal (1.2 seconds), Long (2.5 seconds) | Normal |
+| Most zombie cues at once (closest first) | 2, 3, 4, 6, 8, No limit | No limit |
+| Zombie sounds | All within earshot, Alert zombies only, Off | All within earshot |
+| Hide zombies you can see | On, Off | Off |
+| Colour | By distance, White | By distance |
+| Electronics | On, Off | On |
+| Icons: loud noises (includes breaking) | On, Off | On |
+| Icons: other people | On, Off | Off |
+| Icons: animals | On, Off | Off |
+| Icons: machines | On, Off | Off |
+| Icons: everyday noises | On, Off | Off |
+| Show distance in tiles | On, Off | Off |
+
+## Installation
+
+1. Copy `Contents/mods/DirectionalSoundCues` into the `Zomboid/mods` folder in your user folder.
+2. Enable Directional Sound Cues in the game's Mods menu.
+
+## Incompatible mods
+
+Don't run it with Sound Direction Indicator or Visual Sounds KA. Either one adds a second set of cues.
+
+## Limits
+
+- A zombie's cue stays on through the silent pauses in its groans.
+- Deaf characters get no cues.
+- Split-screen isn't supported.
+- Multiplayer hasn't been tested on a server.
+- The mod judges shots through windows from your aim, so some of them can still show a breaking icon.
+- Jukeboxes show nothing in single-player.
+
+## Building from source
+
+The mod is plain Lua and needs no build step. To redraw the textures, install Python with NumPy and Pillow, then run:
+
+```
+python tools/make-textures.py
+```
+
+## Credits
+
+Inspired by Sound Direction Indicator by Nolan Ritchie. It shares no code or art with that mod.
+
+## Links
+
+Support me on Ko-fi.
+
+[![Support me on Ko-fi](https://img.shields.io/badge/Support_me_on_Ko--fi-72a4f2?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/I7L525WMJ6)
