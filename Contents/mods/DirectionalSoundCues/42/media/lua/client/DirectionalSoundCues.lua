@@ -20,6 +20,10 @@ local HARD_OF_HEARING = 4.5  -- the game treats sounds as this many times farthe
 local FLOOR_TILES = 3        -- the game counts a floor as this many tiles when judging sounds
 local OVERHEAD_TILES = 0.6   -- closer than this on another floor, only up or down matters
 local OWN_NOISE_TILES = 1.5  -- closer than this, a door or window is the player's own doing
+local HIT_MS = 250           -- the reports of one hit arrive together
+local SHOT_MS = 500          -- how long after the player fires a window can be their shot's doing
+local SHOT_WIDTH = 0.5       -- tiles from the line of aim to the middle of a window it goes through
+local SHOT_SLACK = math.rad(5)
 
 -- The textures are drawn for a ring of this radius. See tools/make-textures.py.
 local TEX_RADIUS = 256
@@ -125,6 +129,8 @@ local clock = 0              -- real milliseconds, stopped while the game is pau
 local lastTick = nil
 local cues = {}
 local repeated = {}          -- when each tile last made a noise that an alarm would repeat
+local lastHit = nil          -- the tile the player last hit, and when
+local lastShot = nil         -- where the player last fired from, which way, and when
 local round = 0              -- counts listenForZombies passes
 local lastListen = 0
 local generators = {}
@@ -320,13 +326,14 @@ local function hear(player, x, y, z, distance, source, kind)
 		if kind.round then cue.mark, cue.hunting = kind.mark, kind.hunting
 		else cue.mark, cue.hunting = strongerMark(kind.mark, cue.mark), kind.hunting or cue.hunting end
 		cue.group, cue.icon, cue.calm, cue.round = kind.group, kind.icon, kind.calm, kind.round
+		cue.byZombie = kind.byZombie
 		return
 	end
 	if not makeRoom(distance, kind.group) then return end
 	table.insert(cues, {
 		x = x, y = y, z = z, side = side, source = source, heardAt = clock, bornAt = clock,
 		dropped = false, group = kind.group, style = styleOf(kind), icon = kind.icon, mark = kind.mark,
-		calm = kind.calm, round = kind.round, level = kind.calm and CALM_LEVEL or 1,
+		calm = kind.calm, round = kind.round, byZombie = kind.byZombie, level = kind.calm and CALM_LEVEL or 1,
 		hunting = kind.hunting, claws = kind.hunting and 1 or 0,
 		angle = angle, distance = distance, flat = flat, alpha = 0,
 	})
@@ -412,6 +419,58 @@ local function isGunshot(shooter, radius)
 	return radius >= math.max(30, weapon:getSoundRadius() * 0.5)
 end
 
+local function tileKey(x, y, z) return x .. "," .. y .. "," .. z end
+
+--- Notes that the player hit something on this tile.
+local function rememberHit(x, y, z)
+	lastHit = { tile = tileKey(x, y, z), at = clock }
+end
+
+--- Hits on windows, doors, barricades and built objects, before the game reports any of their noises.
+--- Multiplayer clients don't get this event.
+local function onWeaponHit(character, weapon, object)
+	if character ~= getPlayer() then return end
+	local square = object:getSquare()
+	if square then rememberHit(square:getX(), square:getY(), square:getZ()) end
+end
+
+--- A multiplayer client only hears its own hit as a noise, which can come after the window it broke.
+local function onOwnHitNoise(x, y, z)
+	rememberHit(x, y, z)
+	for _, cue in ipairs(cues) do
+		if cue.group == "breach" and not cue.byZombie and clock - cue.heardAt < HIT_MS
+				and math.floor(cue.x) == x and math.floor(cue.y) == y and cue.z == z then
+			cue.dropped = true
+		end
+	end
+end
+
+--- Fired as a swing or shot lands, before a bullet breaks any window on its way.
+local function onSwingHit(character, weapon)
+	if character ~= getPlayer() or not weapon or not weapon:isRanged() then return end
+	lastShot = { at = clock, x = character:getX(), y = character:getY(), z = math.floor(character:getZ()),
+		aim = math.atan2(character:getForwardDirectionY(), character:getForwardDirectionX()) }
+end
+
+--- Whether a window on this tile lies along the player's last shot. A shot through a window at a
+--- target has no hit to go by, so this is a guess.
+local function isInShot(x, y, z)
+	if not lastShot or clock - lastShot.at >= SHOT_MS or z ~= lastShot.z then return false end
+	local square = getCell():getGridSquare(x, y, z)
+	local window = square and square:getWindow()
+	if not window then return false end
+	-- A window stands on the north or west edge of its tile.
+	local dx = x - lastShot.x + (window:isNorth() and 0.5 or 0)
+	local dy = y - lastShot.y + (window:isNorth() and 0 or 0.5)
+	local off = math.abs(angleBetween(lastShot.aim, math.atan2(dy, dx)))
+	return off < math.atan2(SHOT_WIDTH, math.sqrt(dx * dx + dy * dy)) + SHOT_SLACK
+end
+
+local function isOwnBreak(x, y, z)
+	local hit = lastHit and lastHit.tile == tileKey(x, y, z) and clock - lastHit.at < HIT_MS
+	return hit or isInShot(x, y, z)
+end
+
 --- The icon for something giving way, and whether a zombie broke it. The game reports the noise just
 --- before it removes the window or door, so the zombie's target is still there to look at.
 local function classifyBreak(x, y, z)
@@ -421,6 +480,8 @@ local function classifyBreak(x, y, z)
 		local square = target and target:getSquare()
 		if square and square:getX() == x and square:getY() == y and square:getZ() == z then
 			local opening = openingOf(target)
+			-- What gives way on a vehicle is a window.
+			if instanceof(target, "BaseVehicle") then return "glass", true end
 			return opening == "window" and "glass" or opening or "loud", true
 		end
 	end
@@ -428,7 +489,9 @@ local function classifyBreak(x, y, z)
 	if not square then return "loud", false end
 	if square:hasWindowOrWindowFrame() then return "glass", false end
 	local opening = openingOf(square:getDoorOrWindow(true) or square:getDoorOrWindow(false))
-	return opening == "window" and "glass" or opening or "loud", false
+	if opening then return opening == "window" and "glass" or opening, false end
+	-- Car windows give way on the tile at the vehicle's centre.
+	return square:getVehicleContainer() and "glass" or "loud", false
 end
 
 local function isWithinTiles(vehicle, x, y, tiles)
@@ -466,7 +529,7 @@ end
 
 --- Whether this tile made the same noise a moment ago. Older tiles are forgotten.
 local function isRepeat(x, y, z)
-	local tile = x .. "," .. y .. "," .. z
+	local tile = tileKey(x, y, z)
 	local recent = {}
 	for other, at in pairs(repeated) do
 		if clock - at < REPEAT_MS then recent[other] = at end
@@ -483,6 +546,7 @@ local function classifyUnknown(player, x, y, z, radius, volume)
 	if known then
 		if known.group == "breach" then
 			local icon, byZombie = classifyBreak(x, y, z)
+			if not byZombie and isOwnBreak(x, y, z) then return nil end
 			return "breach", icon, byZombie
 		end
 		if known.group == "device" then
@@ -563,6 +627,8 @@ end
 local function onWorldSound(x, y, z, radius, volume, source)
 	local player = getPlayer()
 	if not overlay or not player or player:isDead() then return end
+	-- Noted before any filter. A hit sounds 20 by 20, unlike steps, shouts and gunshots.
+	if source == player and radius == 20 and volume == 20 then onOwnHitNoise(x, y, z) end
 	if player:hasTrait(CharacterTrait.DEAF) then return end
 	local group, icon, byZombie = classify(player, source, x, y, z, radius, volume)
 	if not group or not isGroupOn(group) then return end
@@ -588,7 +654,7 @@ local function onWorldSound(x, y, z, radius, volume, source)
 	if distance < OWN_NOISE_TILES and not isCharacter and not byZombie then return end
 	hear(player, x, y, z, distance, source,
 		{ group = group, icon = icon, calm = group ~= "zombie" and group ~= "breach" and group ~= "danger" and group ~= "device",
-			mark = group == "zombie" and markFor(source) or nil,
+			mark = group == "zombie" and markFor(source) or nil, byZombie = byZombie,
 			hunting = group == "zombie" and isHunting(source) })
 end
 
@@ -1037,7 +1103,7 @@ local function start()
 	end
 	artLoaded = false
 	cues, generators, lastGeneratorScan = {}, {}, nil
-	repeated = {}
+	repeated, lastHit, lastShot = {}, nil, nil
 	ringing, alarms, lastAlarmScan = {}, {}, nil
 	if overlay then overlay:removeFromUIManager() end
 	overlay = Overlay:new(0, 0, 1, 1)
@@ -1051,3 +1117,5 @@ Events.OnGameBoot.Add(createOptions)
 Events.OnGameStart.Add(start)
 Events.OnTick.Add(advanceClock)
 Events.OnWorldSound.Add(onWorldSound)
+Events.OnWeaponHitThumpable.Add(onWeaponHit)
+Events.OnWeaponSwingHitPoint.Add(onSwingHit)

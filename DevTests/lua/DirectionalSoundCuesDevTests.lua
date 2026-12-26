@@ -1351,3 +1351,257 @@ ZomboidDevTests.batch {
 		},
 	},
 }
+
+------------------------------------------------------------------ whose doing a break is
+
+--- Counts the noises of something giving way, so that a case showing nothing knows something broke.
+local function countBreaks(c)
+	c.state.breaks = 0
+	Kit.listen("OnWorldSound", function(x, y, z, radius, volume, source)
+		if source == nil and radius == 10 and volume == 20 then c.state.breaks = c.state.breaks + 1 end
+	end)
+end
+
+--- The player's own hit, with an axe. Health 1 breaks what it lands on.
+local function hit(object, health)
+	object:setHealth(health)
+	object:WeaponHit(getPlayer(), instanceItem("Base.Axe"))
+end
+
+--- The player fires a pistol this way. A real shot can't be made from Lua.
+local function fire(dx, dy)
+	getPlayer():setForwardDirection(dx, dy)
+	triggerEvent("OnWeaponSwingHitPoint", getPlayer(), instanceItem("Base.Pistol"))
+end
+
+local function smash(window) window:smashWindow(false, false) end
+
+--- Checks that nothing shows although this many things gave way.
+local function expectQuiet(breaks, text)
+	return function(c)
+		c:equal(breaks, c.state.breaks, "setup: the game reported the break")
+		c:check(isBlank(c), text)
+		c.state.breaks = 0
+	end
+end
+
+--- Checks for one glass icon, pointing at the window. The player can drift over a tile's edge, so
+--- tiles come from what was built rather than from offsets taken again.
+local function expectGlass(c, window, text)
+	local square = window:getSquare()
+	c:equal("glass", iconNames(c), text)
+	c:check(near(c.state.shown.icons, angleTo(square:getX() + 0.5, square:getY() + 0.5), 5) ~= nil,
+		text .. ", and points at it")
+end
+
+--- A sourceless noise, or the given character's, on the tile something was built on.
+local function noiseOn(object, radius, volume, source)
+	local square = object:getSquare()
+	addSound(source, square:getX(), square:getY(), square:getZ(), radius, volume)
+end
+
+ZomboidDevTests.batch {
+	id = "breaches",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{
+			id = "breaches.own-hit",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					countBreaks(c)
+					c.state.window, c.state.door = build("window", 10, 0), build("door", 0, 10)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					hit(c.state.window, 1)
+					return Wait.seconds(0.6)
+				end,
+				expectQuiet(1, "a window the player's hit breaks from a distance shows nothing"),
+				function(c)
+					hit(c.state.door, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(c.state.door:getObjectIndex() == -1 or c.state.door:isDestroyed(), "setup: the door broke")
+					c:check(isBlank(c), "nor does a door")
+				end,
+			},
+		},
+		{
+			id = "breaches.elsewhere",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					countBreaks(c)
+					-- A weapon smashes any window it hits, so only a door can take a hit and stand.
+					c.state.mine, c.state.other = build("door", 0, 8), build("window", 8, 0)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					hit(c.state.mine, 100000)
+					smash(c.state.other)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					expectGlass(c, c.state.other, "a break elsewhere shows while the player hits something else")
+					return untilBlank(c)
+				end,
+				-- Long after the hit, something else breaks on the same tile. A door broken by a zombie or
+				-- another player reports this.
+				function(c)
+					noiseOn(c.state.mine, 10, 20)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("door", "something hit a while ago shows when it gives way"),
+			},
+		},
+		{
+			id = "breaches.zombie",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.banged, c.state.shared = build("window", 8, 0), build("window", 0, 8)
+					c.state.close = build("window", 1, 0)
+					c.state.first, c.state.second = stillZombie(9, 0), stillZombie(1, 8)
+					c.state.third = stillZombie(2, 0)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					c.state.first:setThumpTarget(c.state.banged)
+					c.state.banged:setHealth(0)
+					c.state.banged:Thump(c.state.first, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(c.state.banged:isDestroyed(), "setup: the zombie broke the window")
+					expectGlass(c, c.state.banged, "a window a zombie breaks shows")
+					c.state.first:setThumpTarget(nil)
+					return untilBlank(c, function() return icons(c) == 0 end)
+				end,
+				function(c)
+					c.state.second:setThumpTarget(c.state.shared)
+					hit(c.state.shared, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					expectGlass(c, c.state.shared, "a window a zombie was banging on shows even when the player's hit breaks it")
+					c.state.second:setThumpTarget(nil)
+					return Wait.seconds(5.5)
+				end,
+				function(c)
+					c.state.third:setThumpTarget(c.state.close)
+					c.state.close:setHealth(0)
+					c.state.close:Thump(c.state.third, 1)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("glass", iconNames(c), "a zombie breaking in right beside the player shows")
+					c.state.third:setThumpTarget(nil)
+				end,
+			},
+		},
+		{
+			id = "breaches.shot",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					countBreaks(c)
+					c.state.inAim, c.state.aside = build("window", 6, 0), build("window", 8, 0)
+					c.state.late = build("window", 10, 0)
+					c.state.door = build("door", 0, -6)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					fire(1, 0)
+					smash(c.state.inAim)
+					return Wait.seconds(0.6)
+				end,
+				expectQuiet(1, "a window that breaks in the line of a shot shows nothing"),
+				function(c)
+					fire(0, 1)
+					smash(c.state.aside)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					expectGlass(c, c.state.aside, "one that breaks away from the aim shows")
+					return Wait.seconds(5.5)
+				end,
+				function()
+					fire(1, 0)
+					return Wait.seconds(0.7)
+				end,
+				function(c)
+					smash(c.state.late)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					expectGlass(c, c.state.late, "one that breaks well after the shot shows")
+					return Wait.seconds(5.5)
+				end,
+				function(c)
+					fire(0, -1)
+					noiseOn(c.state.door, 10, 20)
+					return Wait.seconds(0.6)
+				end,
+				expectIcons("door", "a door in the line of a shot still shows"),
+			},
+		},
+		{
+			-- A multiplayer client gets the noises alone, and can hear of its hit after the break.
+			id = "breaches.client-order",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					countBreaks(c)
+					c.state.mine, c.state.banged = build("window", 8, 0), build("window", 0, 8)
+					c.state.zombie = stillZombie(1, 8)
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					noiseOn(c.state.mine, 10, 20)
+					noiseOn(c.state.mine, 20, 20, getPlayer())
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal(1, c.state.breaks, "setup: the game reported the break")
+					-- The zombie has an arc of its own by now or soon.
+					c:equal("", iconNames(c), "a break followed by the player's hit on its tile shows nothing")
+				end,
+				function(c)
+					c.state.zombie:setThumpTarget(c.state.banged)
+					noiseOn(c.state.banged, 10, 20)
+					noiseOn(c.state.banged, 20, 20, getPlayer())
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					expectGlass(c, c.state.banged, "unless a zombie was banging there")
+					c.state.zombie:setThumpTarget(nil)
+				end,
+			},
+		},
+		{
+			id = "breaches.car-window",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.car = parkedCar()
+					return Wait.seconds(1)
+				end,
+				function(c)
+					hearReal(c, function(radius, source) return source == nil and radius == 10 end)
+					c.state.car:setAlarmed(false)
+					c.state.car:getPartById("WindowFrontLeft"):getWindow():hit(getPlayer())
+					return Wait.seconds(0.6)
+				end,
+				function(c) checkRealIcon(c, "glass") end,
+			},
+		},
+	},
+}
