@@ -287,7 +287,8 @@ local function thumpingZombie(dx, dy, object)
 	return zombie
 end
 
---- A still zombie that is after the player.
+--- A still zombie that is after the player. The game takes the target away from still zombies on every
+--- tick before the mod listens, so this only suits noises made at once with groan.
 local function huntingZombie(dx, dy)
 	local zombie = stillZombie(dx, dy)
 	zombie:setTarget(getPlayer())
@@ -868,8 +869,11 @@ ZomboidDevTests.batch {
 				watch,
 				openGround,
 				function(c)
-					c.state.calm, c.state.hunting = stillZombie(6, 0), huntingZombie(-6, 0)
-					return Wait.ticks(10)
+					local hunting = Kit.zombie(-6, 0)
+					hunting:faceThisObject(getPlayer())
+					c.state.calm, c.state.hunting = stillZombie(6, 0), hunting
+					-- It has to notice the player by itself, or the game makes it forget at once.
+					return Wait.untilTrue(function() return hunting:getTarget() ~= nil end, 10)
 				end,
 				function(c)
 					groan(c.state.calm)
