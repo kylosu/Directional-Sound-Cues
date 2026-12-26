@@ -21,6 +21,7 @@ local FLOOR_TILES = 3        -- the game counts a floor as this many tiles when 
 local OVERHEAD_TILES = 0.6   -- closer than this on another floor, only up or down matters
 local OWN_NOISE_TILES = 1.5  -- closer than this, a door or window is the player's own doing
 local HIT_MS = 250           -- the reports of one hit arrive together
+local BROKE_MS = 200         -- a breaking hit sounds twice at once, far closer than two swings
 local SHOT_MS = 500          -- how long after the player fires a window can be their shot's doing
 local SHOT_WIDTH = 0.5       -- tiles from the line of aim to the middle of a window it goes through
 local SHOT_SLACK = math.rad(5)
@@ -131,6 +132,7 @@ local cues = {}
 local repeated = {}          -- when each tile last made a noise that an alarm would repeat
 local lastHit = nil          -- the tile the player last hit, and when
 local lastShot = nil         -- where the player last fired from, which way, and when
+local otherHits = {}         -- the latest hit noise of each other player
 local round = 0              -- counts listenForZombies passes
 local lastListen = 0
 local generators = {}
@@ -495,6 +497,25 @@ local function classifyBreak(x, y, z)
 	return square:getVehicleContainer() and "glass" or "loud", false
 end
 
+--- A real player other than this one. Animals are a kind of player to the game.
+local function isOtherPlayer(player, source)
+	return source ~= nil and source ~= player and instanceof(source, "IsoPlayer") and not instanceof(source, "IsoAnimal")
+end
+
+--- A door or built object sounds the hit on it and, only if it gives way, the same again. Returns what
+--- was there at the first noise when this is the second, because by then it can be gone.
+local function brokenByOther(other, x, y, z)
+	local tile = tileKey(x, y, z)
+	local first = otherHits[other]
+	if first and first.tile == tile and clock - first.at < BROKE_MS then
+		otherHits[other] = nil
+		return first
+	end
+	local icon, byZombie = classifyBreak(x, y, z)
+	otherHits[other] = { tile = tile, at = clock, icon = icon, byZombie = byZombie }
+	return nil
+end
+
 local function isWithinTiles(vehicle, x, y, tiles)
 	return math.abs(math.floor(vehicle:getX()) - x) <= tiles and math.abs(math.floor(vehicle:getY()) - y) <= tiles
 end
@@ -629,9 +650,16 @@ local function onWorldSound(x, y, z, radius, volume, source)
 	local player = getPlayer()
 	if not overlay or not player or player:isDead() then return end
 	-- Noted before any filter. A hit sounds 20 by 20, unlike steps, shouts and gunshots.
-	if source == player and radius == 20 and volume == 20 then onOwnHitNoise(x, y, z) end
+	local broken = nil
+	if radius == 20 and volume == 20 then
+		if source == player then onOwnHitNoise(x, y, z)
+		elseif isOtherPlayer(player, source) then broken = brokenByOther(source, x, y, z) end
+	end
 	if player:hasTrait(CharacterTrait.DEAF) then return end
-	local group, icon, byZombie = classify(player, source, x, y, z, radius, volume)
+	local group, icon, byZombie
+	-- From here a break is one more noise from the tile, not from the player who made it.
+	if broken then group, icon, byZombie, source = "breach", broken.icon, broken.byZombie, nil
+	else group, icon, byZombie = classify(player, source, x, y, z, radius, volume) end
 	if not group or not isGroupOn(group) then return end
 	if group == "zombie" and isHiddenFromCues(player, source) then return end
 
@@ -1104,7 +1132,7 @@ local function start()
 	end
 	artLoaded = false
 	cues, generators, lastGeneratorScan = {}, {}, nil
-	repeated, lastHit, lastShot = {}, nil, nil
+	repeated, lastHit, lastShot, otherHits = {}, nil, nil, {}
 	ringing, alarms, lastAlarmScan = {}, {}, nil
 	if overlay then overlay:removeFromUIManager() end
 	overlay = Overlay:new(0, 0, 1, 1)

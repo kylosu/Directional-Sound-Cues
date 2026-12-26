@@ -6,7 +6,7 @@ When a character hits a window, door or built object, the game reports a sound f
 
 **Blocked by:** 01 (Commit the current batch)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Recommended model:** sonnet
 
@@ -16,7 +16,7 @@ When a character hits a window, door or built object, the game reports a sound f
 - [x] A break elsewhere shows the full alert while the player is attacking something else
 - [x] A break where a zombie was banging shows the full alert, even if the player hit it too
 - [x] A window that breaks in the player's line of aim, within about half a second of firing, shows nothing. The guess applies to windows only
-- [ ] Breaks caused by other players still show the alert
+- [x] Breaks caused by other players still show the alert
 - [x] A smashed car window shows the glass icon
 - [x] Breaks right beside the player are still ignored unless a zombie caused them
 - [x] Tests cover a break by the player's hit, by a zombie, elsewhere while attacking, and a car window
@@ -24,6 +24,6 @@ When a character hits a window, door or built object, the game reports a sound f
 
 ## Notes
 
-- Other players: a window another player breaks shows the alert. A door or built object they break reports only their own 20/20, the same as a hit that leaves it standing, so it can't be alerted. This criterion stays open.
+- Other players: a window reports the sourceless break. A door or built object reports their 20/20 once for the hit and twice, at once, when it breaks, so two reports are the alert. Tested with imitated reports, not on a server.
 - Any weapon hit smashes a window, unless it is invincible.
 - A zombie in `attackvehicle` has no thump target, so a car window it smashes right beside a seated player is still ignored.

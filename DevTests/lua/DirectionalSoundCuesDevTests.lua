@@ -1376,6 +1376,17 @@ end
 
 local function smash(window) window:smashWindow(false, false) end
 
+--- Another player for a sound to come from. Single-player has none, so this makes one.
+local function otherPlayer(dx, dy)
+	local square = squareAt(dx, dy)
+	local other = IsoPlayer.new(getCell(), SurvivorFactory.CreateSurvivor(), square:getX(), square:getY(), square:getZ())
+	Kit.onCleanup(function()
+		other:removeFromWorld()
+		other:removeFromSquare()
+	end)
+	return other
+end
+
 --- Checks that nothing shows although this many things gave way.
 local function expectQuiet(breaks, text)
 	return function(c)
@@ -1598,6 +1609,65 @@ ZomboidDevTests.batch {
 				function(c)
 					c:equal("glass", iconNames(c), "a break already showing stays when the player's own shares its icon")
 				end,
+			},
+		},
+		{
+			-- In multiplayer, a door another player hits sounds once, and twice when it gives way.
+			id = "breaches.other-player",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					c.state.me = getPlayer()
+					c.state.door, c.state.gone = build("door", 8, 0), build("door", 0, 8)
+					c.state.other = otherPlayer(9, 0)
+					c:check(getPlayer() == c.state.me and c.state.other ~= c.state.me, "setup: there is a second player")
+					return Wait.seconds(0.5)
+				end,
+				function(c)
+					noiseOn(c.state.door, 20, 20, c.state.other)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "one hit noise from another player is no breach")
+					noiseOn(c.state.door, 20, 20, c.state.other)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:check(isBlank(c), "nor are two a swing apart")
+					noiseOn(c.state.door, 20, 20, c.state.other)
+					return Wait.ticks(2)
+				end,
+				function(c)
+					noiseOn(c.state.door, 20, 20, c.state.other)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					local square = c.state.door:getSquare()
+					c:equal("door", iconNames(c), "two at once are a broken door")
+					c:check(near(c.state.shown.icons, angleTo(square:getX() + 0.5, square:getY() + 0.5), 5) ~= nil,
+						"and the icon points at it")
+					return untilBlank(c)
+				end,
+				-- The door can be gone by the second noise.
+				function(c)
+					local square = c.state.gone:getSquare()
+					noiseOn(c.state.gone, 20, 20, c.state.other)
+					square:transmitRemoveItemFromSquare(c.state.gone)
+					addSound(c.state.other, square:getX(), square:getY(), square:getZ(), 20, 20)
+					return Wait.seconds(0.6)
+				end,
+				function(c)
+					c:equal("door", iconNames(c), "it is still a door when it has already gone")
+					return untilBlank(c)
+				end,
+				function(c)
+					setOption("danger", false)
+					noiseOn(c.state.door, 20, 20, c.state.other)
+					noiseOn(c.state.door, 20, 20, c.state.other)
+					return Wait.seconds(0.6)
+				end,
+				function(c) c:check(isBlank(c), "the danger option turns it off") end,
 			},
 		},
 		{
