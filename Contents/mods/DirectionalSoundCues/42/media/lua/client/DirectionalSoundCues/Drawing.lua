@@ -2,8 +2,8 @@
 -- around the character, and icons near the edge of the screen. Tracking decides what there is to draw.
 
 require "ISUI/ISUIElement"
-local Geometry = require "DirectionalSoundCues_Geometry"
-local Options = require "DirectionalSoundCues_Options"
+local Geometry = require "DirectionalSoundCues/Geometry"
+local Options = require "DirectionalSoundCues/Options"
 
 local lerp = Geometry.lerp
 

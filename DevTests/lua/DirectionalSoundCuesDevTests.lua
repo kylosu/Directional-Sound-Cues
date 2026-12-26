@@ -348,6 +348,14 @@ local function untilBanging(zombies)
 	end, 10)
 end
 
+--- Seats the player in a car.
+local function getIn(car)
+	local player = getPlayer()
+	Kit.onCleanup(function() car:exit(player) end)
+	car:enter(0, player)
+	car:setCharacterPosition(player, 0, "inside")
+end
+
 ------------------------------------------------------------------ cases
 
 ZomboidDevTests.batch {
@@ -921,12 +929,9 @@ ZomboidDevTests.batch {
 					for _, at in ipairs(c.state.banging) do
 						at.zombie = thumpingZombie(at.dx, at.dy, build(at.build, at.dx, at.dy))
 					end
-					return Wait.untilTrue(function()
-						for _, at in ipairs(c.state.banging) do
-							if at.zombie:getActionStateName() ~= "thump" then return false end
-						end
-						return true
-					end, 10)
+					local zombies = {}
+					for _, at in ipairs(c.state.banging) do table.insert(zombies, at.zombie) end
+					return untilBanging(zombies)
 				end,
 				function(c)
 					for _, at in ipairs(c.state.banging) do
@@ -1406,10 +1411,7 @@ ZomboidDevTests.batch {
 					return untilBlank(c)
 				end,
 				function(c)
-					local car, player = c.state.car, getPlayer()
-					Kit.onCleanup(function() car:exit(player) end)
-					car:enter(0, player)
-					car:setCharacterPosition(player, 0, "inside")
+					getIn(c.state.car)
 					return Wait.seconds(0.5)
 				end,
 				function(c)
@@ -2423,14 +2425,6 @@ local function moveToDriverDoor(zombie, car)
 	local at = car:getAreaCenter(car:getPartById("DoorFrontLeft"):getArea())
 	zombie:setX(at:getX())
 	zombie:setY(at:getY())
-end
-
---- Seats the player in a car, as sourceless.own-vehicle does.
-local function getIn(car)
-	local player = getPlayer()
-	Kit.onCleanup(function() car:exit(player) end)
-	car:enter(0, player)
-	car:setCharacterPosition(player, 0, "inside")
 end
 
 --- A zombie that goes for the player in the car. It has to move by itself, or the game makes it

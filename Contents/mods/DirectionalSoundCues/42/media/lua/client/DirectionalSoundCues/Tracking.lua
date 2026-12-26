@@ -15,11 +15,11 @@
 -- An arc also keeps the zombies it stands for. When zombie cues are limited, it ranks by them as they
 -- are at that moment. With no limit it only keeps the one it points at.
 
-local Geometry = require "DirectionalSoundCues_Geometry"
-local Options = require "DirectionalSoundCues_Options"
-local Classifying = require "DirectionalSoundCues_Classifying"
-local Filtering = require "DirectionalSoundCues_Filtering"
-local Listening = require "DirectionalSoundCues_Listening"
+local Geometry = require "DirectionalSoundCues/Geometry"
+local Options = require "DirectionalSoundCues/Options"
+local Classifying = require "DirectionalSoundCues/Classifying"
+local Filtering = require "DirectionalSoundCues/Filtering"
+local Listening = require "DirectionalSoundCues/Listening"
 
 local lerp, angleBetween = Geometry.lerp, Geometry.angleBetween
 local distancesTo, floorSide, cueAngle = Geometry.distancesTo, Geometry.floorSide, Geometry.cueAngle
@@ -38,7 +38,7 @@ local MAX_CUES = { 2, 3, 4, 6, 8, math.huge }
 local MAX_DEVICES = 3
 local MAX_ICONS = 3
 local NEAR_TILES = 4         -- a zombie this close ranks with those breaking in
-local KEEP_TILES = 1.5       -- how much closer a zombie must be to take the place of one that has an arc
+local KEEP_TILES = 1.5       -- the lead of a source that has a cue: another must be this much closer to take over
 
 local CALM_LEVEL = 0.65      -- calm zombies and harmless sounds get fainter cues, but thin soundwaves need full strength
 -- What a zombie is banging on or attacking, or a ringing alarm it carries. When zombies share an arc,
@@ -73,17 +73,31 @@ local function isLive(state, options, cue)
 	return not cue.dropped and state.clock - cue.heardAt < hold
 end
 
+--- Where a world position lies from the player: the floor side, the angle on screen, the distance, and
+--- the distance along the ground.
+local function bearing(player, x, y, z)
+	local side = floorSide(player, z)
+	local distance, flat = distancesTo(player, x, y, z)
+	return side, cueAngle(player, x, y, side, flat), distance, flat
+end
+
+--- The angle between two cues that could be one, being of a style and on the same side, or nil when
+--- they could not. Icons take up the same spot whatever their floor, so they share it.
+local function mergeGap(style, side, angle, otherStyle, otherSide, otherAngle)
+	if style ~= otherStyle or style ~= "icon" and side ~= otherSide then return nil end
+	local gap = math.abs(angleBetween(angle, otherAngle))
+	return gap < MERGE_ANGLE and gap or nil
+end
+
 --- The cue a sound belongs to: its own, or one of the same style pointing the same way.
 local function findCue(state, record, angle, side)
 	local source, style = record.source, record.style
-	local closest, closestGap = nil, MERGE_ANGLE
+	local closest, closestGap = nil, math.huge
 	for _, cue in ipairs(state.cues) do
 		if source and cue.source == source and cue.group == record.group then return cue end
-		local gap = math.abs(angleBetween(cue.angle, angle))
+		local gap = mergeGap(style, side, angle, cue.style, cue.side, cue.angle)
 		local taken = record.round ~= nil and cue.round == record.round
-		-- Icons take up the same spot whatever their floor, so they share it.
-		local matches = cue.style == style and (style == "icon" or cue.side == side) and not taken
-		if matches and gap < closestGap then closest, closestGap = cue, gap end
+		if gap and not taken and gap < closestGap then closest, closestGap = cue, gap end
 	end
 	return closest
 end
@@ -110,17 +124,18 @@ local function standingOfRecord(state, player, record)
 	return zombieStanding(state, player, record.zombies, NEAR_TILES)
 end
 
---- The same for a cue. An arc keeps a small lead for already being there, so two similar zombies don't
---- take turns, and one that counted as near goes on doing so a little farther out.
-local function standingOfCue(state, player, options, cue)
+--- The same for a cue, after bringing it up to date: zombies not heard for a while are dropped from it,
+--- and whether it counts as near is noted. An arc keeps a small lead for already being there, so two
+--- similar zombies don't take turns, and one that counted as near goes on doing so a little farther out.
+local function refreshStanding(state, player, options, cue)
 	if cue.style ~= "zombie" then return cue.urgency, cue.distance end
 	-- Zombies that haven't been heard for a while no longer count.
 	for zombie, heardAt in pairs(cue.zombies) do
 		if state.clock - heardAt >= LINGER_MS[options.linger] then cue.zombies[zombie] = nil end
 	end
-	local rank, distance, closest = zombieStanding(state, player, cue.zombies,
-		cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
-	cue.near = closest <= (cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
+	local nearTiles = cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES
+	local rank, distance, closest = zombieStanding(state, player, cue.zombies, nearTiles)
+	cue.near = closest <= nearTiles
 	return rank, distance - KEEP_TILES
 end
 
@@ -142,7 +157,7 @@ local function makeRoom(state, pass, record)
 			drawn = drawn + 1
 			if isLive(state, options, cue) then
 				count = count + 1
-				local rank, distance = standingOfCue(state, player, options, cue)
+				local rank, distance = refreshStanding(state, player, options, cue)
 				if not least or isLessUrgent(rank, distance, leastRank, leastDistance) then
 					least, leastRank, leastDistance = cue, rank, distance
 				end
@@ -184,9 +199,7 @@ end
 local function hear(state, pass, record)
 	local player, options, source = pass.player, pass.options, record.source
 	local x, y, z, distance = record.x, record.y, record.z, record.distance
-	local side = floorSide(player, z)
-	local _, flat = distancesTo(player, x, y, z)
-	local angle = cueAngle(player, x, y, side, flat)
+	local side, angle, _, flat = bearing(player, x, y, z)
 	local isArc = record.style == "zombie"
 	-- With no limit nothing ranks arcs, so there is no need to follow everything that shares one.
 	if isArc and (not record.zombies or maxCues(options, "zombie") == math.huge) then
@@ -274,7 +287,7 @@ local function listen(state, player)
 		if cue.source then shown[cue.source] = true end
 	end
 	for _, entry in ipairs(heard) do
-		entry.order = shown[entry.source] and entry.distance - 1.5 or entry.distance
+		entry.order = shown[entry.source] and entry.distance - KEEP_TILES or entry.distance
 	end
 	table.sort(heard, function(a, b)
 		if a.urgency ~= b.urgency then return a.urgency < b.urgency end
@@ -284,14 +297,11 @@ local function listen(state, player)
 	state.round = state.round + 1
 	local directions = {}
 	for _, entry in ipairs(heard) do
-		local side = floorSide(player, entry.z)
-		local _, flat = distancesTo(player, entry.x, entry.y, entry.z)
-		local angle = cueAngle(player, entry.x, entry.y, side, flat)
+		local side, angle = bearing(player, entry.x, entry.y, entry.z)
 		local style = entry.style
 		local covered = false
 		for _, taken in ipairs(directions) do
-			if taken.style == style and (style == "icon" or taken.side == side)
-					and math.abs(angleBetween(taken.angle, angle)) < MERGE_ANGLE then
+			if mergeGap(style, side, angle, taken.style, taken.side, taken.angle) then
 				covered = true
 				-- A zombie banging or hunting behind a closer one still shows on the arc they share.
 				taken.entry.mark = strongerMark(taken.entry.mark, entry.mark)
@@ -315,9 +325,8 @@ end
 
 local function updateCue(state, options, cue, player, elapsed, isShown)
 	local ease = 1 - math.exp(-elapsed / EASE_MS)
-	local distance, flat = distancesTo(player, cue.x, cue.y, cue.z)
-	cue.side = floorSide(player, cue.z)
-	local angle = cueAngle(player, cue.x, cue.y, cue.side, flat)
+	local side, angle, distance, flat = bearing(player, cue.x, cue.y, cue.z)
+	cue.side = side
 	cue.angle = cue.angle + angleBetween(cue.angle, angle) * ease
 	cue.distance = lerp(cue.distance, distance, ease)
 	cue.flat = flat

@@ -15,12 +15,12 @@
 --   unsettled         "break" or "shot" while only a search through zombies can tell. Until then the
 --                     record says the most it could be, so whatever rejects it is right to.
 --   couldBe           the other group an unsettled record could turn out to be in
+--   repeatIcon        the icon to use instead when the same tile made this noise a moment ago
 --   distance          in tiles, filled in when it is filtered
 
 local LOUD_RADIUS = 50       -- doors, footsteps, coughs and falling trees are all below this
 local SHOT_RADIUS = 20       -- a noise carrying less far than this is never taken for a gunshot
 local VEHICLE_ALERT_RADIUS = 100 -- sirens, horns and alarms
-local REPEAT_MS = 2000       -- an alarm sounds again well within this
 -- A vehicle's noises come from the tile at its centre. A moving one may have left it by a few tiles.
 local OWN_VEHICLE_TILES, OTHER_VEHICLE_TILES = 3, 2
 
@@ -274,20 +274,6 @@ local function isJukeboxAt(x, y, z)
 	return false
 end
 
---- Whether this tile made the same noise a moment ago. Older tiles are forgotten.
-local function isRepeat(pass, x, y, z)
-	local memory, now = pass.memory, pass.now
-	local tile = x .. "," .. y .. "," .. z
-	local recent = {}
-	for other, at in pairs(memory.repeated) do
-		if now - at < REPEAT_MS then recent[other] = at end
-	end
-	local again = recent[tile] ~= nil
-	recent[tile] = now
-	memory.repeated = recent
-	return again
-end
-
 --- Sorts a noise without a source.
 local function sourcelessRecord(pass, x, y, z, radius, volume)
 	local known = SOURCELESS[radius] and SOURCELESS[radius][volume]
@@ -298,15 +284,17 @@ local function sourcelessRecord(pass, x, y, z, radius, volume)
 			if not isClient() then return nil end
 			return newTileRecord("device", nil, nil, x, y, z, ALARM_REACH.WatchAlarmLoop, getCell():getGridSquare(x, y, z))
 		end
-		local icon, stands = known.icon, true
-		-- Asked before any filter, so that an alarm is known for one as soon as it can show.
-		if known.repeatIcon and isRepeat(pass, x, y, z) then icon = known.repeatIcon end
+		local stands = true
 		if known.stands == "vehicle" then
 			local vehicle = vehicleAt(pass.player, x, y, z)
 			if vehicle == "own" then return nil end
 			stands = vehicle == "other"
 		elseif known.stands == "jukebox" then stands = isJukeboxAt(x, y, z) end
-		if stands then return newTileRecord(known.group, icon, known.source, x, y, z, radius) end
+		if stands then
+			local record = newTileRecord(known.group, known.icon, known.source, x, y, z, radius)
+			record.repeatIcon = known.repeatIcon
+			return record
+		end
 		-- What should have made it isn't there, so sort it like any other noise.
 	end
 	local isLoud = radius >= LOUD_RADIUS

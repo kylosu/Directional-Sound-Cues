@@ -1,8 +1,8 @@
 -- Decides which sounds the player gets a cue for. Options, hearing and distance are judged here and
 -- nowhere else, the same way for every sound.
 
-local Options = require "DirectionalSoundCues_Options"
-local Geometry = require "DirectionalSoundCues_Geometry"
+local Options = require "DirectionalSoundCues/Options"
+local Geometry = require "DirectionalSoundCues/Geometry"
 
 local KEEN_HEARING = 1 / 1.2 -- the game has no distance bonus for this trait, so this is ours
 local HARD_OF_HEARING = 4.5  -- the game treats sounds as this many times farther away

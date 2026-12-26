@@ -1,10 +1,10 @@
 -- Finds sounds. Some the game reports as events, and others the mod has to ask about. Both become
 -- the same kind of record, described in Classifying, and pass the same filters in admit.
 
-local ANIMAL_SOUNDS = require "DirectionalSoundCues_Animals"
-local Geometry = require "DirectionalSoundCues_Geometry"
-local Classifying = require "DirectionalSoundCues_Classifying"
-local Filtering = require "DirectionalSoundCues_Filtering"
+local ANIMAL_SOUNDS = require "DirectionalSoundCues/Animals"
+local Geometry = require "DirectionalSoundCues/Geometry"
+local Classifying = require "DirectionalSoundCues/Classifying"
+local Filtering = require "DirectionalSoundCues/Filtering"
 
 local BROKE_MS = 200         -- a breaking hit sounds twice at once, far closer than two swings
 local SHOT_MS = 500          -- how long after the player fires a window can be their shot's doing
@@ -12,6 +12,7 @@ local SHOT_WIDTH = 0.5       -- tiles from the line of aim to the middle of a wi
 local SHOT_SLACK = math.rad(5)
 local SHOT_REACH_SLACK = 0.5 -- the game allows this much past the weapon's range
 local SCAN_MS = 1000         -- how often to look for generators and ringing alarms
+local REPEAT_MS = 2000       -- an alarm sounds again well within this
 
 -- Tiles at which zombies fade to about -60 dB at full volume, measured from the game's own sound
 -- bank. Rounded up, because a missing cue is worse than one for a very faint sound.
@@ -125,6 +126,19 @@ end
 
 ------------------------------------------------------------------ sounds the game reports
 
+--- Whether this tile made the same noise a moment ago. Older tiles are forgotten.
+local function isRepeat(memory, now, x, y, z)
+	local tile = tileKey(x, y, z)
+	local recent = {}
+	for other, at in pairs(memory.repeated) do
+		if now - at < REPEAT_MS then recent[other] = at end
+	end
+	local again = recent[tile] ~= nil
+	recent[tile] = now
+	memory.repeated = recent
+	return again
+end
+
 --- Notes the player's own hit from its noise, and returns whether it was one. A multiplayer client only
 --- hears its own hit this way, which can come after the window it broke.
 function Listening.noteOwnHitNoise(memory, player, now, x, y, z, radius, volume, source)
@@ -161,6 +175,8 @@ function Listening.report(memory, player, now, x, y, z, radius, volume, source)
 		if isOwn then return nil end
 		record = Classifying.reportRecord(pass, x, y, z, radius, volume, source)
 	end
+	-- Asked before any filter, so that an alarm is known for one as soon as it can show.
+	if record and record.repeatIcon and isRepeat(memory, now, x, y, z) then record.icon = record.repeatIcon end
 	if not record or not admit(pass, record) then return nil end
 	if isOwn and not record.byZombie then return nil end
 	if record.group == "breach" and not source and not record.byZombie and isOwnBreak(memory, now, x, y, z) then return nil end

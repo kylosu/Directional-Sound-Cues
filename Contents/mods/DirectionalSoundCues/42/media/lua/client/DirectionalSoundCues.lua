@@ -6,9 +6,9 @@
 -- This file ties the parts to the game's events. Sounds go through Listening, Classifying and Filtering
 -- to Tracking, which keeps the cues. Drawing shows them.
 
-local Options = require "DirectionalSoundCues_Options"
-local Tracking = require "DirectionalSoundCues_Tracking"
-local Drawing = require "DirectionalSoundCues_Drawing"
+local Options = require "DirectionalSoundCues/Options"
+local Tracking = require "DirectionalSoundCues/Tracking"
+local Drawing = require "DirectionalSoundCues/Drawing"
 
 local FIRST_PLAYER = 0
 
