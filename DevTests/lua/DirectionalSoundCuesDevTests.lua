@@ -282,8 +282,10 @@ end
 local function thumpingZombie(dx, dy, object)
 	local zombie = stillZombie(dx, dy)
 	zombie:setThumpTarget(object)
-	-- The game drops the target now and then.
+	-- The game drops the target now and then. A zombie that stops banging can't start again for 200
+	-- updates, and one the game reuses can still have that wait left over.
 	Kit.listen("OnTick", function()
+		zombie:setThumpTimer(0)
 		if not zombie:getThumpTarget() then zombie:setThumpTarget(object) end
 	end)
 	Kit.onCleanup(function() zombie:setThumpTarget(nil) end)
@@ -1085,8 +1087,10 @@ ZomboidDevTests.batch {
 				openGround,
 				function(c)
 					local player = getPlayer()
-					player:faceLocationF(player:getX() + 10, player:getY())
-					local seen, unseen = stillZombie(6, 0), stillZombie(-6, 0)
+					local function face() player:faceLocationF(player:getX() + 10, player:getY()) end
+					Kit.listen("OnTick", face)
+					-- Within the ground that openGround found clear.
+					local seen, unseen = stillZombie(4, 0), stillZombie(-4, 0)
 					c.state.seen, c.state.unseen = seen, unseen
 					-- The game works out what the player sees in its own time.
 					return Wait.untilTrue(function()
@@ -1098,7 +1102,9 @@ ZomboidDevTests.batch {
 				function(c)
 					local seen, unseen = c.state.seen, c.state.unseen
 					c:check(seen:isOnScreen() and unseen:isOnScreen(), "setup: both zombies are on screen")
-					c:check(seen:getCurrentSquare():isCanSee(0), "setup: the player sees the zombie in front")
+					c:check(getPlayer():getForwardDirectionX() > 0.9, "setup: the player faces the zombie in front")
+					c:check(seen:getCurrentSquare():isCouldSee(0), "setup: nothing blocks the view of it")
+					c:check(seen:getCurrentSquare():isCanSee(0), "setup: the player sees it")
 					c:check(not unseen:getCurrentSquare():isCanSee(0), "setup: the one behind is out of sight")
 					groan(seen)
 					groan(unseen)
@@ -2035,19 +2041,37 @@ ZomboidDevTests.batch {
 
 ------------------------------------------------------------------ cue limits
 
+--- Moves a zombie to exactly this far from the player.
+local function moveTo(zombie, dx, dy)
+	zombie:setX(getPlayer():getX() + dx)
+	zombie:setY(getPlayer():getY() + dy)
+end
+
 --- A still zombie exactly this far from the player, so distances can be compared.
 local function placedZombie(dx, dy)
 	local zombie = stillZombie(math.floor(dx), math.floor(dy))
-	zombie:setX(getPlayer():getX() + dx)
-	zombie:setY(getPlayer():getY() + dy)
+	moveTo(zombie, dx, dy)
 	return zombie
+end
+
+--- A direction, as tile steps, with no wall or fence for `tiles` tiles. The game has a zombie that is
+--- moved across a fence climb back over it, which isn't calm.
+local function clearDirection(tiles)
+	for _, step in ipairs({ { 0, 1 }, { 0, -1 }, { -1, 0 } }) do
+		local clear = true
+		for i = 1, tiles do
+			local from, to = squareAt(step[1] * (i - 1), step[2] * (i - 1)), squareAt(step[1] * i, step[2] * i)
+			if from:isBlockedTo(to) or from:isHoppableTo(to) then clear = false end
+		end
+		if clear then return step[1], step[2] end
+	end
+	error("no direction without a wall or fence")
 end
 
 --- A placed zombie banging on a "window" or on "shelves" built beside it.
 local function bangingZombie(kind, dx, dy)
 	local zombie = thumpingZombie(dx, dy, build(kind, dx, dy))
-	zombie:setX(getPlayer():getX() + dx)
-	zombie:setY(getPlayer():getY() + dy)
+	moveTo(zombie, dx, dy)
 	zombie:faceThisObject(zombie:getThumpTarget())
 	return zombie
 end
@@ -2073,6 +2097,13 @@ local function checkArcs(c, expected, others, text)
 		c:check(cueAt(c.state.shown.arcs, zombie) == nil, text .. ": " .. name .. " has none")
 	end
 	c:equal(#names, arcs(c), text .. ": no other arcs")
+end
+
+--- Checks that these zombies are still banging, since one that stops rightly ranks as calm.
+local function checkBanging(c, zombies)
+	for _, zombie in ipairs(zombies) do
+		c:equal("thump", zombie:getActionStateName(), "setup: still banging")
+	end
 end
 
 --- The second choice of the limit option would be 3. It has to be set before any noise.
@@ -2143,7 +2174,8 @@ ZomboidDevTests.batch {
 				openGround,
 				function(c)
 					limitToTwo()
-					c.state.near = placedZombie(0, 3)
+					c.state.dx, c.state.dy = clearDirection(7)
+					c.state.near = placedZombie(c.state.dx * 3, c.state.dy * 3)
 					c.state.first = bangingZombie("shelves", 7, 0)
 					c.state.second = bangingZombie("shelves", -7, -7)
 					return untilBanging({ c.state.first, c.state.second })
@@ -2158,18 +2190,20 @@ ZomboidDevTests.batch {
 					local s = c.state
 					checkArcs(c, { calmWithin4 = s.near, closestAlert = s.first }, { fartherAlert = s.second },
 						"a calm zombie 3 tiles away")
-					s.near:setY(getPlayer():getY() + 4.6)
+					moveTo(s.near, s.dx * 4.6, s.dy * 4.6)
 					return Wait.seconds(2)
 				end,
 				function(c)
 					local s = c.state
 					checkArcs(c, { calmAt4point6 = s.near, closestAlert = s.first }, { fartherAlert = s.second },
 						"having stepped just past 4 tiles, it keeps its arc")
-					s.near:setY(getPlayer():getY() + 6.5)
+					moveTo(s.near, s.dx * 6.5, s.dy * 6.5)
 					return Wait.seconds(2.5)
 				end,
 				function(c)
 					local s = c.state
+					checkBanging(c, { s.first, s.second })
+					c:equal("idle", s.near:getActionStateName(), "setup: the calm zombie stands still")
 					checkArcs(c, { closestAlert = s.first, fartherAlert = s.second }, { calmAt6point5 = s.near },
 						"farther off, it ranks as calm")
 				end,
@@ -2226,6 +2260,7 @@ ZomboidDevTests.batch {
 				end,
 				function(c)
 					local s = c.state
+					checkBanging(c, { s.back, s.south, s.northwest })
 					checkArcs(c, { south = s.south, northwest = s.northwest }, { sharedEast = s.front },
 						"the closer alert zombies win")
 				end,
