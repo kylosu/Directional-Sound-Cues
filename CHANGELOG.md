@@ -2,6 +2,12 @@
 
 <!-- Agent read route: read only the newest relevant release; locate older versions by searching `^## ` headings. -->
 
+## Unreleased
+
+### Internal
+
+- Split the code that finds, sorts and filters sounds out of the main file. Every sound now goes through the same option, hearing and distance checks.
+
 ## 0.2.0 - 2026-12-26
 
 The multiplayer fixes in this release haven't been tested on a server.
