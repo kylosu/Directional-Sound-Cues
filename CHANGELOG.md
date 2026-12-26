@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Changed which zombies get arcs when you limit how many show. Zombies banging on a window or door, or within 4 tiles, come first, then hunting, alert and calm ones. It used to go by distance alone.
+
 ### Internal
 
 - Split the code that finds, sorts and filters sounds out of the main file. Every sound now goes through the same option, hearing and distance checks.

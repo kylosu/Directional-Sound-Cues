@@ -11,9 +11,13 @@
 --   alpha, level      how far it has faded in, and how strong its kind of sound is. Both 0 to 1.
 --   claws             from 0 for a smooth arc to 1 for claw marks
 --   age               milliseconds since it appeared, or since it last had something new to show
+--
+-- An arc also keeps the zombies it stands for. When zombie cues are limited, it ranks by them as they
+-- are at that moment. With no limit it only keeps the one it points at.
 
 local Geometry = require "DirectionalSoundCues_Geometry"
 local Options = require "DirectionalSoundCues_Options"
+local Classifying = require "DirectionalSoundCues_Classifying"
 local Filtering = require "DirectionalSoundCues_Filtering"
 local Listening = require "DirectionalSoundCues_Listening"
 
@@ -33,6 +37,8 @@ local BREACH_HOLD_MS = 5000  -- a window or door giving way stays longer
 local MAX_CUES = { 2, 3, 4, 6, 8, math.huge }
 local MAX_DEVICES = 3
 local MAX_ICONS = 3
+local NEAR_TILES = 4         -- a zombie this close ranks with those breaking in
+local KEEP_TILES = 1.5       -- how much closer a zombie must be to take the place of one that has an arc
 
 local CALM_LEVEL = 0.65      -- calm zombies and harmless sounds get fainter cues, but thin soundwaves need full strength
 -- What a zombie is banging on, or a ringing alarm it carries. When zombies share an arc, the lowest
@@ -82,26 +88,86 @@ local function findCue(state, record, angle, side)
 	return closest
 end
 
---- Whether sound a should lose its place to sound b.
-local function isLessUrgent(a, b)
-	if a.urgency ~= b.urgency then return a.urgency > b.urgency end
-	return a.distance > b.distance
+--- The most urgent rank and the closest distance among a set of zombies, as they are now. One within
+--- `nearTiles` ranks with those breaking in.
+local function zombieStanding(state, player, zombies, nearTiles)
+	local rank, closest = math.huge, math.huge
+	for zombie in pairs(zombies) do
+		if not zombie:isDead() then
+			rank = math.min(rank, Classifying.zombieRank(zombie, state.memory.ringing[zombie] ~= nil))
+			closest = math.min(closest, (distancesTo(player, zombie:getX(), zombie:getY(), zombie:getZ())))
+		end
+	end
+	if closest <= nearTiles then rank = 1 end
+	return rank, closest
+end
+
+--- The rank and distance of a sound that wants a cue. Lower ranks are more urgent.
+local function standingOfRecord(state, player, record)
+	if record.style ~= "zombie" then return record.urgency, record.distance end
+	return zombieStanding(state, player, record.zombies, NEAR_TILES)
+end
+
+--- The same for a cue. An arc keeps a small lead for already being there, so two similar zombies don't
+--- take turns, and one that counted as near goes on doing so a little farther out.
+local function standingOfCue(state, player, options, cue)
+	if cue.style ~= "zombie" then return cue.urgency, cue.distance end
+	-- Zombies that haven't been heard for a while no longer count.
+	for zombie, heardAt in pairs(cue.zombies) do
+		if state.clock - heardAt >= LINGER_MS[options.linger] then cue.zombies[zombie] = nil end
+	end
+	local rank, distance = zombieStanding(state, player, cue.zombies, cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
+	cue.near = distance <= (cue.near and NEAR_TILES + KEEP_TILES or NEAR_TILES)
+	return rank, distance - KEEP_TILES
+end
+
+--- Whether a sound of this standing should lose its place to one of the other.
+local function isLessUrgent(rank, distance, otherRank, otherDistance)
+	if rank ~= otherRank then return rank > otherRank end
+	return distance > otherDistance
 end
 
 --- Keeps to the limit for each kind of cue by letting the least urgent one fade when a more urgent
 --- sound arrives. Returns false when the new sound is the least urgent.
-local function makeRoom(state, options, record)
-	local count, least = 0, nil
+local function makeRoom(state, pass, record)
+	local player, options = pass.player, pass.options
+	local max = maxCues(options, record.style)
+	if max == math.huge then return true end
+	local count, drawn, least, leastRank, leastDistance = 0, 0, nil, nil, nil
 	for _, cue in ipairs(state.cues) do
-		if cue.style == record.style and isLive(state, options, cue) then
-			count = count + 1
-			if not least or isLessUrgent(cue, least) then least = cue end
+		if cue.style == record.style then
+			drawn = drawn + 1
+			if isLive(state, options, cue) then
+				count = count + 1
+				local rank, distance = standingOfCue(state, player, options, cue)
+				if not least or isLessUrgent(rank, distance, leastRank, leastDistance) then
+					least, leastRank, leastDistance = cue, rank, distance
+				end
+			end
 		end
 	end
-	if count < maxCues(options, record.style) then return true end
-	if not isLessUrgent(least, record) then return false end
-	least.dropped = true
+	if count >= max then
+		local rank, distance = standingOfRecord(state, player, record)
+		if not isLessUrgent(leastRank, leastDistance, rank, distance) then return false end
+		least.dropped = true
+	end
+	-- An arc making way goes as fast as the new one arrives, so the limit is only briefly exceeded.
+	if record.style == "zombie" and drawn >= max then
+		for _, cue in ipairs(state.cues) do
+			if cue.style == "zombie" and not isLive(state, options, cue) then cue.fadeMs = FADE_IN_MS end
+		end
+	end
 	return true
+end
+
+--- Notes which zombies an arc stands for. Each zombie counts for one arc only.
+local function join(state, cue, zombies)
+	for zombie in pairs(zombies) do
+		for _, other in ipairs(state.cues) do
+			if other ~= cue and other.zombies then other.zombies[zombie] = nil end
+		end
+		cue.zombies[zombie] = state.clock
+	end
 end
 
 --- The mark that matters more, for zombies that share an arc. Either can be nil.
@@ -118,19 +184,30 @@ local function hear(state, pass, record)
 	local side = floorSide(player, z)
 	local _, flat = distancesTo(player, x, y, z)
 	local angle = cueAngle(player, x, y, side, flat)
+	local isArc = record.style == "zombie"
+	-- With no limit nothing ranks arcs, so there is no need to follow everything that shares one.
+	if isArc and (not record.zombies or maxCues(options, "zombie") == math.huge) then
+		record.zombies = { [source] = true }
+	end
 	local cue = findCue(state, record, angle, side)
 	if cue then
 		local sameSource = source ~= nil and cue.source == source and cue.group == record.group
 		local live = isLive(state, options, cue)
+		-- Even a zombie that the arc doesn't turn to point at counts towards its rank.
+		if isArc and live then join(state, cue, record.zombies) end
 		if live and not sameSource then
 			if record.urgency > cue.urgency then return end
 			-- A distant sound must not drag a close cue away while that one is still current.
 			if record.urgency == cue.urgency and distance > cue.distance + 1 then return end
 		end
-		if not live and not makeRoom(state, options, record) then return end
+		if not live and not makeRoom(state, pass, record) then return end
+		if isArc and not live then
+			join(state, cue, record.zombies)
+			cue.near = distance <= NEAR_TILES
+		end
 		if not live or cue.icon ~= record.icon or record.group == "breach" then cue.age = 0 end
 		cue.x, cue.y, cue.z, cue.source = x, y, z, source
-		cue.heardAt, cue.dropped = state.clock, false
+		cue.heardAt, cue.dropped, cue.fadeMs = state.clock, false, nil
 		-- Only a listening pass knows about every zombie that shares this arc, so only it clears these.
 		if record.round then cue.mark, cue.hunting = record.mark, record.hunting
 		else cue.mark, cue.hunting = strongerMark(record.mark, cue.mark), record.hunting or cue.hunting end
@@ -141,8 +218,8 @@ local function hear(state, pass, record)
 		cue.byZombie, cue.shared = record.byZombie, live
 		return
 	end
-	if not makeRoom(state, options, record) then return end
-	table.insert(state.cues, {
+	if not makeRoom(state, pass, record) then return end
+	local added = {
 		x = x, y = y, z = z, side = side, source = source, heardAt = state.clock, age = 0,
 		dropped = false, group = record.group, style = record.style, urgency = record.urgency,
 		icon = record.icon, mark = record.mark, calm = record.calm, round = record.round,
@@ -150,7 +227,10 @@ local function hear(state, pass, record)
 		hunting = record.hunting, claws = record.hunting and 1 or 0,
 		angle = angle, distance = distance, flat = flat, alpha = 0,
 		seemsAt = Filtering.heardDistance(player, distance),
-	})
+		near = distance <= NEAR_TILES, zombies = isArc and {} or nil,
+	}
+	table.insert(state.cues, added)
+	if isArc then join(state, added, record.zombies) end
 end
 
 --- Takes back a break on this tile that turns out to be the player's own.
@@ -164,6 +244,19 @@ local function dropOwnBreak(state, x, y, z)
 end
 
 ------------------------------------------------------------------ hearing and ticking
+
+--- Puts the most urgent arcs first, so that each is up to date before a lesser one asks for a place.
+--- Arcs of one rank, and everything that isn't an arc, stay in the order they were in.
+local function rankArcs(state, player, directions)
+	for i, direction in ipairs(directions) do
+		direction.order = i
+		direction.rank = direction.style == "zombie" and standingOfRecord(state, player, direction.entry) or math.huge
+	end
+	table.sort(directions, function(a, b)
+		if a.rank ~= b.rank then return a.rank < b.rank end
+		return a.order < b.order
+	end)
+end
 
 --- Finds everything playing within earshot and gives each direction one cue of each kind at most.
 local function listen(state, player)
@@ -198,13 +291,17 @@ local function listen(state, player)
 				-- A zombie banging or hunting behind a closer one still shows on the arc they share.
 				taken.entry.mark = strongerMark(taken.entry.mark, entry.mark)
 				if entry.hunting then taken.entry.hunting, taken.entry.calm = true, false end
+				if style == "zombie" then taken.entry.zombies[entry.source] = true end
 				break
 			end
 		end
 		if not covered then
+			if style == "zombie" then entry.zombies = { [entry.source] = true } end
 			table.insert(directions, { style = style, angle = angle, side = side, entry = entry })
 		end
 	end
+	-- Which zombie an arc points at goes by distance. Rank only matters for the limit.
+	if maxCues(pass.options, "zombie") < math.huge then rankArcs(state, player, directions) end
 	for _, direction in ipairs(directions) do
 		direction.entry.round = state.round
 		hear(state, pass, direction.entry)
@@ -225,7 +322,7 @@ local function updateCue(state, options, cue, player, elapsed, isShown)
 	cue.age = cue.age + elapsed
 	if isLive(state, options, cue) then cue.alpha = math.min(1, cue.alpha + elapsed / FADE_IN_MS)
 	-- Fading out unseen would leave the end of an old sound to show when the interface comes back.
-	else cue.alpha = isShown and math.max(0, cue.alpha - elapsed / FADE_OUT_MS) or 0 end
+	else cue.alpha = isShown and math.max(0, cue.alpha - elapsed / (cue.fadeMs or FADE_OUT_MS)) or 0 end
 end
 
 --- Moves a player's cues on by one game tick. Ticks stop while the game is paused, and so does all of

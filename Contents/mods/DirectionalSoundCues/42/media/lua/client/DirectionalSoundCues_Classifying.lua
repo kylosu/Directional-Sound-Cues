@@ -80,6 +80,9 @@ local HUNTING_STATES = {
 -- Set by NPC mods on the zombie bodies they use for people.
 local NPC_VARIABLES = { "SurvivorNPC", "Bandit", "DTNPC" }
 
+-- The marks that show a zombie is breaking in.
+local OPENING_MARKS = { window = true, door = true, windowboarded = true, doorboarded = true }
+
 local Classifying = {}
 
 ------------------------------------------------------------------ records
@@ -167,6 +170,14 @@ function Classifying.zombieRecord(zombie, isRinging)
 	record.hunting = isHunting(zombie)
 	record.calm = CALM_STATES[zombie:getActionStateName()] == true and not record.hunting and not isRinging
 	return record
+end
+
+--- How a zombie ranks when arcs are limited: 1 breaking in, 2 hunting, 3 alert, 4 calm.
+function Classifying.zombieRank(zombie, isRinging)
+	if OPENING_MARKS[Classifying.markFor(zombie, isRinging)] then return 1 end
+	local record = Classifying.zombieRecord(zombie, isRinging)
+	if record.hunting then return 2 end
+	return record.calm and 4 or 3
 end
 
 ------------------------------------------------------------------ searches through zombies

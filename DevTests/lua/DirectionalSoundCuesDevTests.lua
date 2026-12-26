@@ -1873,3 +1873,234 @@ ZomboidDevTests.batch {
 		},
 	},
 }
+
+------------------------------------------------------------------ cue limits
+
+--- A still zombie exactly this far from the player, so distances can be compared.
+local function placedZombie(dx, dy)
+	local zombie = stillZombie(math.floor(dx), math.floor(dy))
+	zombie:setX(getPlayer():getX() + dx)
+	zombie:setY(getPlayer():getY() + dy)
+	return zombie
+end
+
+--- A placed zombie banging on a "window" or on "shelves" built beside it.
+local function bangingZombie(kind, dx, dy)
+	local zombie = thumpingZombie(dx, dy, build(kind, dx, dy))
+	zombie:setX(getPlayer():getX() + dx)
+	zombie:setY(getPlayer():getY() + dy)
+	zombie:faceThisObject(zombie:getThumpTarget())
+	return zombie
+end
+
+--- Waits for these zombies to start banging.
+local function untilBanging(zombies)
+	return Wait.untilTrue(function()
+		for _, zombie in ipairs(zombies) do
+			if zombie:getActionStateName() ~= "thump" then return false end
+		end
+		return true
+	end, 10)
+end
+
+--- Has every zombie in c.state.noisy groan a few times a second, in the order listed.
+local function keepGroaning(c)
+	local last = 0
+	Kit.listen("OnTick", function()
+		if getTimestampMs() - last < 250 then return end
+		last = getTimestampMs()
+		for _, zombie in ipairs(c.state.noisy) do groan(zombie) end
+	end)
+end
+
+--- Checks that there are arcs for exactly these zombies, given as name and zombie pairs.
+local function checkArcs(c, expected, others, text)
+	local names = {}
+	for name, zombie in pairs(expected) do
+		c:check(cueAt(c.state.shown.arcs, zombie) ~= nil, text .. ": " .. name .. " has an arc")
+		table.insert(names, name)
+	end
+	for name, zombie in pairs(others) do
+		c:check(cueAt(c.state.shown.arcs, zombie) == nil, text .. ": " .. name .. " has none")
+	end
+	c:equal(#names, arcs(c), text .. ": no other arcs")
+end
+
+--- The second choice of the limit option would be 3. It has to be set before any noise.
+local function limitToTwo() setOption("max", 1) end
+
+ZomboidDevTests.batch {
+	id = "urgency",
+	-- Shamblers with sharp eyes, so one notices the player from far off and takes a while to arrive.
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1, ["ZombieLore.Speed"] = 3,
+		["ZombieLore.Sight"] = 1 },
+	cases = {
+		{
+			-- The less urgent a zombie is here, the closer it stands.
+			id = "urgency.order",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					limitToTwo()
+					local hunting = Kit.zombie(-12, 0)
+					hunting:faceThisObject(getPlayer())
+					c.state.hunting = hunting
+					return Wait.untilTrue(function() return hunting:getTarget() ~= nil end, 10)
+				end,
+				function(c)
+					c.state.calm, c.state.farCalm = placedZombie(7, 0), placedZombie(0, 9.5)
+					c.state.alert = bangingZombie("shelves", -7, -7)
+					c.state.breaking = bangingZombie("window", -8, 8)
+					return untilBanging({ c.state.alert, c.state.breaking })
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: two zombies bang on things")
+					-- The calm ones are last, so they get the final word.
+					c.state.noisy = { c.state.breaking, c.state.hunting, c.state.alert, c.state.farCalm, c.state.calm }
+					keepGroaning(c)
+					return Wait.seconds(1.5)
+				end,
+				function(c)
+					local s = c.state
+					c:check(s.hunting:getTarget() ~= nil, "setup: the hunting zombie has a target")
+					local dx, dy = s.hunting:getX() - getPlayer():getX(), s.hunting:getY() - getPlayer():getY()
+					c:check(math.sqrt(dx * dx + dy * dy) > 5.5, "setup: it is still far off")
+					checkArcs(c, { breaking = s.breaking, hunting = s.hunting },
+						{ alert = s.alert, calm = s.calm, farCalm = s.farCalm }, "breaking in, then hunting")
+					s.noisy = { s.hunting, s.alert, s.farCalm, s.calm }
+					remove(s.breaking)
+					return Wait.seconds(2.5)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { hunting = s.hunting, alert = s.alert },
+						{ calm = s.calm, farCalm = s.farCalm }, "hunting, then alert")
+					s.noisy = { s.alert, s.farCalm, s.calm }
+					remove(s.hunting)
+					return Wait.seconds(2.5)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { alert = s.alert, calm = s.calm },
+						{ farCalm = s.farCalm }, "alert, then the closest calm one")
+				end,
+			},
+		},
+		{
+			id = "urgency.near",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					limitToTwo()
+					c.state.near = placedZombie(0, 3)
+					c.state.first = bangingZombie("shelves", 7, 0)
+					c.state.second = bangingZombie("shelves", -7, -7)
+					return untilBanging({ c.state.first, c.state.second })
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: two zombies bang on things")
+					c.state.noisy = { c.state.first, c.state.second, c.state.near }
+					keepGroaning(c)
+					return Wait.seconds(1.5)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { calmWithin4 = s.near, closestAlert = s.first }, { fartherAlert = s.second },
+						"a calm zombie 3 tiles away")
+					s.near:setY(getPlayer():getY() + 4.6)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { calmAt4point6 = s.near, closestAlert = s.first }, { fartherAlert = s.second },
+						"having stepped just past 4 tiles, it keeps its arc")
+					s.near:setY(getPlayer():getY() + 6.5)
+					return Wait.seconds(2.5)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { closestAlert = s.first, fartherAlert = s.second }, { calmAt6point5 = s.near },
+						"farther off, it ranks as calm")
+				end,
+			},
+		},
+		{
+			-- The arc points at the calm zombie in front, and ranks by the one behind it.
+			id = "urgency.shared-arc",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					limitToTwo()
+					c.state.front = placedZombie(8, 0)
+					c.state.breaking = bangingZombie("window", 10, 0)
+					c.state.south, c.state.northwest = placedZombie(0, 6), placedZombie(-5, -5)
+					return untilBanging({ c.state.breaking })
+				end,
+				function(c)
+					c:check(not c.timedOut, "setup: the zombie behind bangs on the window")
+					c.state.noisy = { c.state.south, c.state.northwest, c.state.breaking, c.state.front }
+					keepGroaning(c)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local s = c.state
+					checkArcs(c, { shared = s.front, closestElsewhere = s.south }, { northwest = s.northwest },
+						"a break-in behind a calm zombie")
+					local arc = cueAt(c.state.shown.arcs, s.front)
+					c:equal("window", arc and arc.mark, "the shared arc has the window mark")
+				end,
+			},
+		},
+		{
+			id = "urgency.no-turn-taking",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					limitToTwo()
+					c.state.east, c.state.south = placedZombie(9.5, 0), placedZombie(0, 9.5)
+					c.state.noisy = { c.state.east, c.state.south }
+					keepGroaning(c)
+					return Wait.seconds(1)
+				end,
+				function(c)
+					local s = c.state
+					-- A little closer than the two with arcs.
+					s.third = placedZombie(-6.2, -6.2)
+					table.insert(s.noisy, 1, s.third)
+					s.frames, s.wrong = 0, 0
+					Kit.listen("OnPostUIDraw", function()
+						s.frames = s.frames + 1
+						if arcs(c) ~= 2 or not cueAt(c.state.shown.arcs, s.east)
+								or not cueAt(c.state.shown.arcs, s.south) then
+							s.wrong = s.wrong + 1
+						end
+					end)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local s = c.state
+					c:evidence("frames", s.frames)
+					c:check(s.frames > 20, "setup: frames were watched")
+					c:equal(0, s.wrong, "a slightly closer zombie never takes a place")
+					s.most = 0
+					Kit.listen("OnPostUIDraw", function() s.most = math.max(s.most, arcs(c)) end)
+					-- Now clearly closer than both.
+					s.third:setX(getPlayer():getX() - 4.5)
+					s.third:setY(getPlayer():getY() - 4.5)
+					return Wait.seconds(2)
+				end,
+				function(c)
+					local s = c.state
+					c:check(cueAt(c.state.shown.arcs, s.third) ~= nil, "a clearly closer zombie takes a place")
+					c:equal(2, arcs(c), "and there are still two arcs")
+					c:evidence("mostArcsDuringSwap", s.most)
+					c:check(s.most <= 3, "no more than one extra arc shows while places change hands")
+				end,
+			},
+		},
+	},
+}

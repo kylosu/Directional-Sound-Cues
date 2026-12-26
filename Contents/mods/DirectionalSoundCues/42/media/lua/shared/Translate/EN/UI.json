@@ -16,7 +16,7 @@
     "UI_DSC_LingerTip": "How long an arc stays after the last sound, before it fades.",
     "UI_DSC_Max": "Most zombie cues at once",
     "UI_DSC_Max_All": "No limit",
-    "UI_DSC_MaxTip": "When more zombies than this can be heard, the closest ones are shown.",
+    "UI_DSC_MaxTip": "When more zombies than this can be heard, those banging on a window or door, or within 4 tiles, are shown first. Hunting, alert and calm zombies follow in that order. Between equals, the closer one wins.",
     "UI_DSC_Zombies": "Zombie sounds",
     "UI_DSC_Zombies_All": "All within earshot",
     "UI_DSC_Zombies_Alert": "Alert zombies only",
