@@ -2219,7 +2219,8 @@ ZomboidDevTests.batch {
 					limitToTwo()
 					c.state.front = placedZombie(8, 0)
 					c.state.breaking = bangingZombie("window", 10, 0)
-					c.state.south, c.state.northwest = placedZombie(0, 6), placedZombie(-5, -5)
+					-- The gap between these two is more than the lead an arc keeps, so it doesn't matter which is heard first.
+					c.state.south, c.state.northwest = placedZombie(0, 5), placedZombie(-5, -5)
 					return untilBanging({ c.state.breaking })
 				end,
 				function(c)
