@@ -29,7 +29,7 @@ function Options.create()
 		{ "UI_DSC_Zombies_All", "UI_DSC_Zombies_Alert", "UI_DSC_Zombies_Off" })
 	options:addTickBox("hideSeen", getText("UI_DSC_HideSeen"), false, getText("UI_DSC_HideSeenTip"))
 	addChoices("colour", "UI_DSC_Colour", nil, 1,
-		{ "UI_DSC_Colour_Distance", "UI_DSC_Colour_White" })
+		{ "UI_DSC_Colour_Distance", "UI_DSC_Colour_White", "UI_DSC_Colour_Blind" })
 	options:addTickBox("devices", getText("UI_DSC_Devices"), true, getText("UI_DSC_DevicesTip"))
 	options:addTickBox("danger", getText("UI_DSC_Danger"), true, getText("UI_DSC_DangerTip"))
 	options:addTickBox("people", getText("UI_DSC_People"), false, getText("UI_DSC_PeopleTip"))

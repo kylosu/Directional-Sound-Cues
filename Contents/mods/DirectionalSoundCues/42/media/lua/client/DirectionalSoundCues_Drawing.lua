@@ -25,13 +25,18 @@ local ICON_HALF = 23
 local ICON_ALPHA_NEAR, ICON_ALPHA_FAR = 1, 0.85
 local ICONS = { "gun", "alarm", "vehicle", "helicopter", "glass", "door", "loud", "noise", "person", "animal", "machine" }
 
-local COLOUR_NEAR = { 1.00, 0.36, 0.26 }
-local COLOUR_MID = { 1.00, 0.78, 0.42 }
-local COLOUR_FAR = { 0.86, 0.92, 1.00 }
+-- Arcs and icons blend from near through mid to far. Soundwaves keep one colour of their own.
+local BY_DISTANCE = { near = { 1.00, 0.36, 0.26 }, mid = { 1.00, 0.78, 0.42 }, far = { 0.86, 0.92, 1.00 },
+	device = { 0.36, 0.78, 1.00 } }
+-- Chosen by comparing the four with protanopia, deuteranopia and tritanopia simulated. Orange against
+-- blue holds up in all three, and soundwaves are far lighter than either. A paler yellow would stand
+-- apart from the middle of the range better, but it all but vanishes on snow.
+local COLOUR_BLIND = { near = { 1.00, 0.40, 0.00 }, mid = { 1.00, 0.75, 0.35 }, far = { 0.25, 0.55, 1.00 },
+	device = { 1.00, 0.94, 0.35 } }
+local WHITE_CHOICE, COLOUR_BLIND_CHOICE = 2, 3 -- choices of the colour option
 
 -- TVs, radios and ringing watches sit on a smaller ring, inside the zombies' one.
 local DEVICE_RING = 0.72
-local DEVICE_COLOUR = { 0.36, 0.78, 1.00 }
 
 local MARK_HALF = 26         -- the brush-stroke picture beside a zombie's arc, with its empty border
 local MARKS = { "window", "door", "windowboarded", "doorboarded", "bang", "ring" }
@@ -77,10 +82,11 @@ function Overlay:drawSmear(texture, centreX, centreY, angle, scale, alpha, r, g,
 end
 
 local function colourFor(options, far, style)
-	if options.colour == 2 then return 1, 1, 1 end
-	if style == "device" then return DEVICE_COLOUR[1], DEVICE_COLOUR[2], DEVICE_COLOUR[3] end
-	local from, to, t = COLOUR_NEAR, COLOUR_MID, far * 2
-	if far > 0.5 then from, to, t = COLOUR_MID, COLOUR_FAR, far * 2 - 1 end
+	if options.colour == WHITE_CHOICE then return 1, 1, 1 end
+	local palette = options.colour == COLOUR_BLIND_CHOICE and COLOUR_BLIND or BY_DISTANCE
+	if style == "device" then return palette.device[1], palette.device[2], palette.device[3] end
+	local from, to, t = palette.near, palette.mid, far * 2
+	if far > 0.5 then from, to, t = palette.mid, palette.far, far * 2 - 1 end
 	return lerp(from[1], to[1], t), lerp(from[2], to[2], t), lerp(from[3], to[3], t)
 end
 
@@ -163,7 +169,7 @@ function Overlay:drawIcon(options, cue, centreX, centreY, unit)
 	local far = farness(cue)
 	local alpha = cue.alpha * cue.level * lerp(ICON_ALPHA_NEAR, ICON_ALPHA_FAR, far)
 	alpha = math.min(alpha * STRENGTH[options.strength], 1)
-	-- Something giving way is always red, however far off.
+	-- Something giving way takes the near colour, however far off.
 	local r, g, b = colourFor(options, cue.group == "breach" and 0 or far)
 	local outX, outY = math.cos(cue.angle), math.sin(cue.angle)
 	local x, y = edgePoint(self.playerIndex, centreX, centreY, outX, outY, unit)

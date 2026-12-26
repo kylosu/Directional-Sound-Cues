@@ -2104,3 +2104,139 @@ ZomboidDevTests.batch {
 		},
 	},
 }
+
+------------------------------------------------------------------ colours
+
+-- The colour option's choices, by position.
+local BY_DISTANCE, WHITE, COLOUR_BLIND = 1, 2, 3
+
+--- Checks the colour a cue was drawn in. Arcs blend between colours by distance, and a zombie's exact
+--- distance varies a little, so they get some slack.
+local function checkColour(c, cue, expected, tolerance, text)
+	if not c:check(cue ~= nil, text .. ": it is drawn") then return end
+	c:evidence(text, string.format("%.3f %.3f %.3f", cue.r, cue.g, cue.b))
+	c:near(expected[1], cue.r, tolerance, text .. ", red")
+	c:near(expected[2], cue.g, tolerance, text .. ", green")
+	c:near(expected[3], cue.b, tolerance, text .. ", blue")
+end
+
+-- A zombie 4 tiles off, one 30 tiles off, a window breaking and a playing radio, under each choice.
+-- The arcs' values are worked out by hand from how far off they are.
+local PALETTES = {
+	{ choice = BY_DISTANCE, name = "by distance", near = { 1, 0.626, 0.361 }, far = { 0.898, 0.882, 0.845 },
+		breach = { 1.00, 0.36, 0.26 }, wave = { 0.36, 0.78, 1.00 } },
+	{ choice = WHITE, name = "white", near = { 1, 1, 1 }, far = { 1, 1, 1 }, breach = { 1, 1, 1 },
+		wave = { 1, 1, 1 } },
+	{ choice = COLOUR_BLIND, name = "colour-blind", near = { 1, 0.621, 0.221 }, far = { 0.451, 0.604, 0.826 },
+		breach = { 1.00, 0.40, 0.00 }, wave = { 1.00, 0.94, 0.35 } },
+}
+
+local function colourSteps()
+	local steps = {
+		watch,
+		openGround,
+		function(c)
+			-- watch turns the option off.
+			setOption("devices", true)
+			c.state.near, c.state.far = placedZombie(4, 0), placedZombie(0, 30)
+			c.state.noisy = { c.state.near, c.state.far }
+			keepGroaning(c)
+			playingRadio(-6, 0)
+			c.state.window = build("window", -20, 20)
+			return Wait.seconds(0.5)
+		end,
+		function(c)
+			c.state.window:smashWindow(false, false)
+			return Wait.untilTrue(function()
+				return #c.state.shown.waves > 0 and icons(c) > 0 and arcs(c) == 2
+			end, 10)
+		end,
+	}
+	for _, palette in ipairs(PALETTES) do
+		table.insert(steps, function()
+			setOption("colour", palette.choice)
+			return Wait.seconds(0.3)
+		end)
+		table.insert(steps, function(c)
+			local shown, name = c.state.shown, palette.name
+			checkColour(c, cueAt(shown.arcs, c.state.near), palette.near, 0.03, name .. " near arc")
+			checkColour(c, cueAt(shown.arcs, c.state.far), palette.far, 0.03, name .. " far arc")
+			checkColour(c, shown.icons[1], palette.breach, 0.005, name .. " breach icon")
+			checkColour(c, shown.waves[1], palette.wave, 0.005, name .. " soundwave")
+		end)
+	end
+	return steps
+end
+
+ZomboidDevTests.batch {
+	id = "palette",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{ id = "palette.colours", steps = colourSteps() },
+	},
+}
+
+-- Screenshots to judge the palette by eye. Not in runAll: it checks no more than that the cues are there.
+local function shotSteps()
+	local steps = {
+		watch,
+		openGround,
+		function(c)
+			setOption("devices", true)
+			c.state.noisy = { placedZombie(2.5, 0), placedZombie(-7, -7), placedZombie(0, 28) }
+			keepGroaning(c)
+			playingRadio(-6, 0)
+			return Wait.seconds(0.5)
+		end,
+	}
+	local grounds = {
+		{ name = "grass", windowX = -20, prepare = function() getGameTime():setTimeOfDay(12) end },
+		{ name = "night", windowX = -18, prepare = function() getGameTime():setTimeOfDay(1) end },
+		{ name = "snow", windowX = -16, prepare = function()
+			getGameTime():setTimeOfDay(12)
+			getCore():setForceSnow(true)
+			Kit.onCleanup(function() getCore():setForceSnow(false) end)
+		end },
+	}
+	for _, ground in ipairs(grounds) do
+		table.insert(steps, function()
+			ground.prepare()
+			-- Time for the light or the snow to settle.
+			return Wait.seconds(8)
+		end)
+		for _, shot in ipairs({ { BY_DISTANCE, "distance" }, { COLOUR_BLIND, "blind" } }) do
+			table.insert(steps, function(c)
+				setOption("colour", shot[1])
+				-- A window can't break twice, so each shot gets its own.
+				c.state.window = build("window", ground.windowX - shot[1], -ground.windowX + shot[1])
+				return Wait.seconds(0.3)
+			end)
+			table.insert(steps, function(c)
+				c.state.window:smashWindow(false, false)
+				-- Past the breach's pulses, and well within the time it holds.
+				return Wait.seconds(2)
+			end)
+			table.insert(steps, function(c)
+				local name = ground.name .. "-" .. shot[2]
+				c:equal(3, arcs(c), name .. ": three arcs")
+				c:equal(1, #c.state.shown.waves, name .. ": a soundwave")
+				if c:equal("glass", iconNames(c), name .. ": a breach") then
+					local icon = c.state.shown.icons[1]
+					c:evidence(name .. "-icon", string.format("%d %d", icon.x, icon.y))
+				end
+				return Kit.screenshot(name)
+			end)
+			-- Lets the last breach end before the next one.
+			table.insert(steps, function() return Wait.seconds(4) end)
+		end
+	end
+	return steps
+end
+
+ZomboidDevTests.batch {
+	id = "palette-shots",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1 },
+	cases = {
+		{ id = "palette-shots.grounds", limit = 120, steps = shotSteps() },
+	},
+}

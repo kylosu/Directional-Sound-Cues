@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Added
+
+- Added a colour-blind choice to the colour option. Cues run from orange up close to blue far away, breaking windows and doors are orange, and soundwaves are yellow. It hasn't been checked by a colour-blind player.
+
 ### Changed
 
 - Changed which zombies get arcs when you limit how many show. Zombies banging on a window or door, or within 4 tiles, come first, then hunting, alert and calm ones. It used to go by distance alone.
