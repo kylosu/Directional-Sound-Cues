@@ -2,7 +2,9 @@
 
 <!-- Agent read route: read only the newest relevant release; locate older versions by searching `^## ` headings. -->
 
-## Unreleased
+## 0.3.0 - 2026-12-26
+
+Multiplayer hasn't been tested on a server in this release.
 
 ### Added
 
@@ -17,7 +19,7 @@
 
 - Fixed no alert showing when your hit broke a door or built object that a zombie was banging on.
 - Fixed a calm zombie's noise bringing back the claw marks or mark of an older arc that was fading out.
-- Fixed your own window break staying on screen in multiplayer when another noise already had an icon in that direction. This hasn't been tested on a server.
+- Fixed your own window break staying on screen in multiplayer when another noise already had an icon in that direction.
 - Fixed a window that broke beyond your gun's range being hidden as your own shot.
 
 ### Internal

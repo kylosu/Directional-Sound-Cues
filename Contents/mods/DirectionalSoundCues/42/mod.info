@@ -2,5 +2,5 @@ name=Directional Sound Cues
 id=DirectionalSoundCues
 description=Soft arcs around your character point at zombies you can hear. Small icons near the edge of the screen show gunshots, alarms and other loud noises.
 incompatible=SoundDirectionIndicator4220,VisualSoundsKA
-modversion=0.2.0
+modversion=0.3.0
 versionMin=42.20.0
