@@ -110,9 +110,10 @@ The mod is plain Lua and needs no build step. To redraw the textures, install Py
 python tools/make-textures.py
 ```
 
-To remake the poster and Workshop images, run this with the path to the GlobalTemplates checkout:
+To remake the poster and Workshop images, run the `page-clips` test batch, then run these with that run's folder and the path to the GlobalTemplates checkout:
 
 ```
+python tools/make-workshop-clips.py <run folder>
 python tools/make-workshop-images.py --thumbnail-tool <GlobalTemplates>/Steam/workshop-thumbnail.py
 ```
 

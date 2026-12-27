@@ -3,7 +3,8 @@
     python tools/make-workshop-images.py --thumbnail-tool <Templates>/Steam/workshop-thumbnail.py
 
 The captures in docs/images/workshop/source come from two DevTests batches: `car-attack` is `vehicle-mark-snow`
-from `vehicle-mark-shots`, and the `page-` ones are from `page-shots`.
+from `vehicle-mark-shots`, and the `page-` ones are from `page-shots`. The poster and preview.png are the road
+scene, so run make-workshop-clips.py first.
 """
 import argparse
 import subprocess
@@ -17,7 +18,7 @@ MOD = ROOT / "Contents/mods/DirectionalSoundCues/42"
 TEXTURES = MOD / "media/textures"
 IMAGES = ROOT / "docs/images/workshop"
 SOURCE = IMAGES / "source"
-CAPTURE = SOURCE / "car-attack.png"
+ROAD = IMAGES / "road-labelled.png"
 
 BACKGROUND, TEXT = (30, 32, 30), (250, 240, 214)
 # The mod's "By distance" colours, from Drawing.lua.
@@ -91,11 +92,11 @@ def main():
         Image.open(SOURCE / f"{name}.png").convert("RGB").crop(box).save(IMAGES / f"{name}.png", optimize=True)
 
     poster = MOD / "poster.png"
-    compose(poster, "512x512", "--hero", CAPTURE, "--hero-crop", "505,235,250,250")
+    Image.open(ROAD).convert("RGB").resize((512, 512), Image.LANCZOS).save(poster, optimize=True)
     house = "455,190,360,405"
     compose(IMAGES / "cover.png", "1280x720", "--before", SOURCE / "page-house-without.png", "--before-crop", house,
             "--after", SOURCE / "page-house-with.png", "--after-crop", house)
-    # The game's uploader takes a 256 x 256 preview.
+    # The game's uploader takes a 256 x 256 PNG. preview.gif replaces it on the Workshop page.
     Image.open(poster).convert("RGB").resize((256, 256), Image.LANCZOS).save(ROOT / "preview.png", optimize=True)
     crop("car-attack", (300, 150, 1100, 600))
     crop("page-house-with", (60, 20, 1060, 583))

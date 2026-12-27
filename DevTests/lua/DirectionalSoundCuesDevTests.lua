@@ -78,6 +78,8 @@ local function record(drawing, name, x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, al
 			local kind = string.find(name, "DSC_hunt_", 1, true) and "claw" or "smooth"
 			addSmear(drawing, drawing.arcs, kind, angle, alpha, r, g, b)
 		end
+		-- Just past the outside of the arc, where a label can go.
+		drawing.last.x, drawing.last.y = (x1 + x2) / 2, (y1 + y2) / 2
 	end
 end
 
@@ -2395,6 +2397,7 @@ local function shotSteps()
 		watch,
 		openGround,
 		function(c)
+			Kit.wearOutfit()
 			setOption("devices", true)
 			c.state.noisy = { placedZombie(2.5, 0), placedZombie(-7, -7), placedZombie(0, 28) }
 			keepGroaning(c)
@@ -2595,6 +2598,7 @@ local function markShotSteps()
 		watch,
 		openGround,
 		function(c)
+			Kit.wearOutfit()
 			c.state.car = parkedCar()
 			return Wait.seconds(1)
 		end,
@@ -2676,8 +2680,7 @@ local function outerOpenings(from)
 end
 
 local function dress()
-	for _, item in ipairs({ "Base.Tshirt_WhiteLongSleeve", "Base.Trousers_Denim", "Base.Shoes_WorkBoots",
-		"Base.Jacket_LeatherBrown" }) do Kit.wear(item) end
+	Kit.wearOutfit()
 	-- As close as the game's zoom goes. Farther, stronger cues then clear the character and show up when
 	-- the capture is scaled down.
 	for _ = 1, 8 do getCore():doZoomScroll(0, -1) end
@@ -2805,5 +2808,204 @@ ZomboidDevTests.batch {
 				end,
 			},
 		},
+	},
+}
+
+------------------------------------------------------------------ Workshop clips
+
+local FRAME_MS = 100
+local MAX_STEP_MS = 100 -- as in Tracking.lua
+
+--- The middle of a road in Muldraugh, with nothing in the way of the cues.
+local function onRoad() return Kit.teleport(10676, 9363, 0) end
+
+--- Saves a picture every FRAME_MS and prints where each cue is on it, so that
+--- tools/make-workshop-clips.py can add labels. `events` are { seconds, function } pairs in order.
+local function film(c, name, length, events)
+	-- Saving a picture takes longer than a tick, and the mod's clock moves on by MAX_STEP_MS at most each
+	-- tick. Going by the same clock makes the clip play at the speed a player sees.
+	c.state.filmed = {}
+	local elapsed, last, frame, nextEvent = 0, getTimestampMs(), 0, 1
+	Kit.listen("OnTick", function()
+		local now = getTimestampMs()
+		elapsed = elapsed + math.min(now - last, MAX_STEP_MS)
+		last = now
+	end)
+	return Wait.untilTrue(function()
+		while events[nextEvent] and elapsed >= events[nextEvent][1] * 1000 do
+			events[nextEvent][2]()
+			nextEvent = nextEvent + 1
+		end
+		if elapsed >= frame * FRAME_MS then
+			local line = { string.format("[film] %s %03d %d %dx%d", name, frame, elapsed,
+				getCore():getScreenWidth(), getCore():getScreenHeight()) }
+			for _, list in ipairs({ c.state.shown.arcs, c.state.shown.waves, c.state.shown.icons }) do
+				for _, cue in ipairs(list) do
+					local kind = cue.icon or cue.mark and "mark_" .. cue.mark or cue.kind
+					c.state.filmed[kind] = true
+					table.insert(line, string.format("%s,%.0f,%.0f,%.2f", kind, cue.x, cue.y, cue.alpha))
+				end
+			end
+			print(table.concat(line, " "))
+			getCore():TakeFullScreenshot(string.format("%s-%03d.png", name, frame))
+			frame = frame + 1
+		end
+		return elapsed >= length * 1000
+	end, length * 8 + 10)
+end
+
+--- Zombies that come and go. Each is added when it starts and removed when it stops.
+local function actors(c)
+	c.state.noisy = {}
+	keepGroaning(c)
+	local cast = {}
+	return {
+		add = function(key, make)
+			return function()
+				cast[key] = make()
+				table.insert(c.state.noisy, cast[key])
+			end
+		end,
+		stop = function(key)
+			return function()
+				for i, zombie in ipairs(c.state.noisy) do
+					if zombie == cast[key] then table.remove(c.state.noisy, i) break end
+				end
+				cast[key]:setThumpTarget(nil)
+				cast[key]:setTarget(nil)
+				remove(cast[key])
+			end
+		end,
+	}
+end
+
+--- A zombie that notices the player by itself and comes closer.
+local function chaser()
+	local zombie = Kit.zombie(8, -8)
+	zombie:faceThisObject(getPlayer())
+	-- It doesn't always notice, and the game can make it forget.
+	local isGone = false
+	Kit.listen("OnTick", function()
+		isGone = isGone or not zombie:getSquare()
+		if not isGone and not zombie:getTarget() then zombie:setTarget(getPlayer()) end
+	end)
+	return zombie
+end
+
+--- Turns off what is already playing in the houses around, which would add cues of its own.
+local function silenceDevices()
+	local devices = getZomboidRadio():getDevices()
+	for i = 0, devices:size() - 1 do
+		local data = devices:get(i):getDeviceData()
+		if data and data:getIsTurnedOn() then data:setIsTurnedOn(false) end
+	end
+end
+
+local function clipSteps(play, expected)
+	return {
+		watch,
+		onRoad,
+		function()
+			dress()
+			silenceDevices()
+			getPlayer():setDir(IsoDirections.SE)
+			getGameTime():setTimeOfDay(12)
+			-- The clips show the cues, not the game's windows.
+			for _, window in ipairs({ getPlayerInventory(0), getPlayerLoot(0), getPlayerHotbar(0) }) do
+				window:setVisible(false)
+				Kit.onCleanup(function() window:setVisible(true) end)
+			end
+			-- The hotbar shows itself again on every update.
+			Kit.replace(getPlayerHotbar(0), "prerender", function() end)
+			Kit.replace(getPlayerHotbar(0), "render", function() end)
+			return Wait.seconds(4)
+		end,
+		play,
+		function(c)
+			for _, kind in ipairs(expected) do c:check(c.state.filmed[kind] == true, "the clip shows " .. kind) end
+		end,
+	}
+end
+
+local function showOnly(zombies, electronics, others)
+	return function()
+		setOption("zombieVoices", zombies and 1 or ZOMBIES_OFF)
+		setOption("devices", electronics)
+		setOption("danger", others)
+	end
+end
+
+local function filmPreview(c)
+	local cast = actors(c)
+	setOption("devices", true)
+	local window, radio = build("window", -16, -9), nil
+	return film(c, "preview", 10, {
+		{ 0.4, cast.add("calm", function() return placedZombie(-4.5, 4.5) end) },
+		{ 1.8, cast.add("hunting", chaser) },
+		{ 3.2, function() window:smashWindow(false, false) end },
+		{ 4.8, function() radio = playingRadio(7, 7) end },
+		{ 6.5, cast.stop("calm") },
+		{ 7.3, cast.stop("hunting") },
+		{ 7.8, function() radio:getDeviceData():setIsTurnedOn(false) end },
+	})
+end
+
+local function filmZombies(c)
+	local cast = actors(c)
+	showOnly(true, false, false)()
+	return film(c, "zombies", 7, {
+		{ 0.3, cast.add("calm", function() return placedZombie(-4.5, 4.5) end) },
+		{ 1.4, cast.add("hunting", chaser) },
+		{ 2.5, cast.add("door", function() return thumpingZombie(-7, -7, build("door", -7, -7)) end) },
+		{ 5.0, cast.stop("calm") },
+		{ 5.0, cast.stop("hunting") },
+		{ 5.0, cast.stop("door") },
+	})
+end
+
+local function filmElectronics(c)
+	showOnly(false, true, false)()
+	local radio, tv
+	return film(c, "electronics", 6, {
+		{ 0.3, function() radio = playingRadio(-7, 7) end },
+		{ 1.5, function()
+			local square = squareAt(7, -7)
+			tv = addObject(square, IsoTelevision.new(getCell(), square, getSprite("appliances_television_01_0")))
+			local data = tv:getDeviceData()
+			data:setIsBatteryPowered(true)
+			data:setHasBattery(true)
+			data:setPower(1)
+			data:setDeviceVolume(0.8)
+			data:setIsTurnedOn(true)
+		end },
+		{ 4.2, function()
+			radio:getDeviceData():setIsTurnedOn(false)
+			tv:getDeviceData():setIsTurnedOn(false)
+			tv:getDeviceData():cleanSoundsAndEmitter()
+		end },
+	})
+end
+
+local function filmOthers(c)
+	showOnly(false, false, true)()
+	local window = build("window", -16, -9)
+	local events = {
+		{ 0.3, function() report(-9, -20, 600, 600) end }, -- a gunshot
+		{ 1.3, function() report(80, 60, 150, 150) end }, -- a car horn, on a tile that isn't loaded
+		{ 2.6, function() window:smashWindow(false, false) end },
+		{ 5.2, function() report(-30, -40, 500, 500) end }, -- a helicopter
+	}
+	return film(c, "others", 10, events)
+end
+
+-- Clips for the Workshop page, used by tools/make-workshop-clips.py. Not in runAll.
+ZomboidDevTests.batch {
+	id = "page-clips",
+	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1, ["ZombieLore.Speed"] = 3 },
+	cases = {
+		{ id = "page-clips.preview", limit = 120, steps = clipSteps(filmPreview, { "smooth", "claw", "glass", "wave" }) },
+		{ id = "page-clips.zombies", limit = 120, steps = clipSteps(filmZombies, { "smooth", "claw", "mark_door" }) },
+		{ id = "page-clips.electronics", limit = 120, steps = clipSteps(filmElectronics, { "wave" }) },
+		{ id = "page-clips.others", limit = 120, steps = clipSteps(filmOthers, { "gun", "vehicle", "glass", "helicopter" }) },
 	},
 }
