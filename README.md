@@ -120,6 +120,12 @@ python tools/make-workshop-images.py --thumbnail-tool <GlobalTemplates>/Steam/wo
 
 Inspired by Sound Direction Indicator by Nolan Ritchie. It shares no code or art with that mod.
 
+## License
+
+Released under the **GNU General Public License v3.0**. See [`LICENSE`](LICENSE) for the complete terms.
+
+Commercial use is allowed. Distributed modified versions must remain under GPLv3 and make corresponding source available as required by the license.
+
 ## Links
 
 Support me on Ko-fi.

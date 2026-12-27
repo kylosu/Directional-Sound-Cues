@@ -46,8 +46,10 @@ Open Options, then Mods. You can:
 [*]NPCs from Stay With Me count as people, not zombies.
 [/list]
 
-[h2]Credits[/h2]
+[h2]Credits and license[/h2]
 Inspired by Sound Direction Indicator by Nolan Ritchie. It shares no code or art with that mod.
+
+Released under the GNU General Public License v3.0. Commercial use is allowed. Distributed modified versions must remain under GPLv3 and make corresponding source available as required by the license.
 
 [h2]Links[/h2]
 [url=https://ko-fi.com/I7L525WMJ6][img]https://img.shields.io/badge/Support_me_on_Ko--fi-72a4f2?style=for-the-badge&logo=kofi&logoColor=white[/img][/url]
