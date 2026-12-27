@@ -21,6 +21,7 @@ Multiplayer hasn't been tested on a server in this release.
 - Fixed a calm zombie's noise bringing back the claw marks or mark of an older arc that was fading out.
 - Fixed your own window break staying on screen in multiplayer when another noise already had an icon in that direction.
 - Fixed a window that broke beyond your gun's range being hidden as your own shot.
+- Fixed a breaking glass icon showing when you smash or shoot out a car window yourself.
 
 ### Internal
 

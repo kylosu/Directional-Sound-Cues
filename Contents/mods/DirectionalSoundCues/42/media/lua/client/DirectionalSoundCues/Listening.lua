@@ -11,6 +11,9 @@ local SHOT_MS = 500          -- how long after the player fires a window can be 
 local SHOT_WIDTH = 0.5       -- tiles from the line of aim to the middle of a window it goes through
 local SHOT_SLACK = math.rad(5)
 local SHOT_REACH_SLACK = 0.5 -- the game allows this much past the weapon's range
+-- A car window breaks on the tile at the car's centre, up to half a car from the window itself.
+local HALF_CAR_TILES = 2.5
+local CAR_TILES = 5          -- a car whose centre is farther than this is out of arm's reach
 local SCAN_MS = 1000         -- how often to look for generators and ringing alarms
 local REPEAT_MS = 2000       -- an alarm sounds again well within this
 
@@ -34,6 +37,7 @@ function Listening.newMemory()
 	return {
 		lastHit = nil,           -- the tile the player last hit, and when
 		lastShot = nil,          -- where the player last fired from, which way, and when
+		lastSwing = nil,         -- when the player last swung something that isn't a gun
 		hitNoises = {},          -- the latest hit noise of each player
 		repeated = {},           -- when each tile last made a noise that an alarm would repeat
 		generators = {},
@@ -71,36 +75,58 @@ function Listening.noteHit(memory, now, object)
 	if square then rememberHit(memory, now, square:getX(), square:getY(), square:getZ()) end
 end
 
---- Fired as a swing or shot lands, before a bullet breaks any window on its way.
+--- Fired as a swing or shot lands, before it breaks any window.
 function Listening.noteSwing(memory, now, character, weapon)
-	if not weapon or not weapon:isRanged() then return end
+	if not weapon then return end
+	if not weapon:isRanged() then
+		memory.lastSwing = now
+		return
+	end
 	memory.lastShot = { at = now, x = character:getX(), y = character:getY(), z = math.floor(character:getZ()),
 		-- As far as the game looks for targets and windows.
 		range = weapon:getMaxRange(character) + SHOT_REACH_SLACK,
 		aim = math.atan2(character:getForwardDirectionY(), character:getForwardDirectionX()) }
 end
 
---- Whether a window on this tile lies along the player's last shot. A shot through a window at a
---- target has no hit to go by, so this is a guess.
-local function isInShot(memory, now, x, y, z)
-	local lastShot = memory.lastShot
-	if not lastShot or now - lastShot.at >= SHOT_MS or z ~= lastShot.z then return false end
-	local square = getCell():getGridSquare(x, y, z)
-	local window = square and square:getWindow()
-	if not window then return false end
-	-- A window stands on the north or west edge of its tile.
-	local dx = x - lastShot.x + (window:isNorth() and 0.5 or 0)
-	local dy = y - lastShot.y + (window:isNorth() and 0 or 0.5)
-	local distance = math.sqrt(dx * dx + dy * dy)
-	if distance > lastShot.range then return false end
-	local off = math.abs(Geometry.angleBetween(lastShot.aim, math.atan2(dy, dx)))
-	return off < math.atan2(SHOT_WIDTH, distance) + SHOT_SLACK
+--- Whether what broke is a vehicle's window. A vehicle can also overlap the tile of a door that breaks,
+--- which doesn't get the glass icon.
+local function isCarWindow(record)
+	return record.icon == "glass" and record.square ~= nil and record.square:getVehicleContainer() ~= nil
 end
 
-local function isOwnBreak(memory, now, x, y, z)
+--- Whether a window or vehicle on this tile lies along the player's last shot. A shot through a window
+--- at a target has no hit to go by, and neither has any shot at a vehicle, so this is a guess.
+local function isInShot(memory, now, x, y, z, record)
+	local lastShot = memory.lastShot
+	if not lastShot or now - lastShot.at >= SHOT_MS or z ~= lastShot.z or not record.square then return false end
+	local window = record.square:getWindow()
+	local dx, dy, width, range = x - lastShot.x, y - lastShot.y, SHOT_WIDTH, lastShot.range
+	if window then
+		-- A window stands on the north or west edge of its tile.
+		dx = dx + (window:isNorth() and 0.5 or 0)
+		dy = dy + (window:isNorth() and 0 or 0.5)
+	elseif isCarWindow(record) then
+		dx, dy, width, range = dx + 0.5, dy + 0.5, HALF_CAR_TILES, range + HALF_CAR_TILES
+	else return false end
+	local distance = math.sqrt(dx * dx + dy * dy)
+	if distance > range then return false end
+	local off = math.abs(Geometry.angleBetween(lastShot.aim, math.atan2(dy, dx)))
+	return off < math.atan2(width, distance) + SHOT_SLACK
+end
+
+--- Whether the player is breaking a window of the vehicle on this tile by hand or with a swing. The
+--- game never says who hit a vehicle.
+local function isOwnCarBreak(memory, player, now, record)
+	if record.distance >= CAR_TILES or not isCarWindow(record) then return false end
+	-- The game sets this as the "Smash window" action lands, just before the window breaks.
+	return player:getVariableBoolean("OwnerSmashedIt")
+		or memory.lastSwing ~= nil and now - memory.lastSwing < Listening.HIT_MS
+end
+
+local function isOwnBreak(memory, player, now, x, y, z, record)
 	local lastHit = memory.lastHit
 	local hit = lastHit and lastHit.tile == tileKey(x, y, z) and now - lastHit.at < Listening.HIT_MS
-	return hit or isInShot(memory, now, x, y, z)
+	return hit or isInShot(memory, now, x, y, z, record) or isOwnCarBreak(memory, player, now, record)
 end
 
 --- Whether a noise is a hit. A hit sounds 20 by 20, unlike steps, shouts and gunshots.
@@ -179,7 +205,7 @@ function Listening.report(memory, player, now, x, y, z, radius, volume, source)
 	if record and record.repeatIcon and isRepeat(memory, now, x, y, z) then record.icon = record.repeatIcon end
 	if not record or not admit(pass, record) then return nil end
 	if isOwn and not record.byZombie then return nil end
-	if record.group == "breach" and not source and not record.byZombie and isOwnBreak(memory, now, x, y, z) then return nil end
+	if record.group == "breach" and not source and not record.byZombie and isOwnBreak(memory, player, now, x, y, z, record) then return nil end
 	return record, pass
 end
 
