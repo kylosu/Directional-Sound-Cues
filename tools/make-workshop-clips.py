@@ -20,7 +20,7 @@ IMAGES = ROOT / "docs/images/workshop"
 FONT = "C:/Windows/Fonts/ariblk.ttf"
 PLATE, TEXT, SHADOW = (250, 240, 214), (24, 22, 20), (0, 0, 0)
 FRAME_MS = 100
-PREVIEW_LIMIT = 1_000_000  # Steam refuses a larger preview image
+PREVIEW_LIMIT = 520_000  # Steam counts the preview against the 1 MB of cloud storage each player has for this game
 
 NAMES = {"smooth": "Zombie", "claw": "Zombie\nhunting", "mark_door": "Zombie at\na door", "glass": "Window\nbreak",
          "wave": "Radio", "gun": "Gunshot", "vehicle": "Car horn", "helicopter": "Helicopter"}
@@ -167,7 +167,7 @@ def main():
         for size in (512, 460, 400, 360):
             frames = [compose(frame, size, CLOSE, has_labels=False) for frame in clips["preview"]]
             frames += [Image.blend(frames[-1], frames[0], i / (FADE_FRAMES + 1)) for i in range(1, FADE_FRAMES + 1)]
-            written = save_gif(frames, ROOT / "preview.gif", least=14)
+            written = save_gif(frames, ROOT / "preview.gif", least=18)
             if written < PREVIEW_LIMIT:
                 break
         print(f"preview.gif: {size} px, {written:,} bytes")
