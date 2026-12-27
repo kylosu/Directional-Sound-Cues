@@ -18,7 +18,7 @@ MOD = ROOT / "Contents/mods/DirectionalSoundCues/42"
 TEXTURES = MOD / "media/textures"
 IMAGES = ROOT / "docs/images/workshop"
 SOURCE = IMAGES / "source"
-ROAD = IMAGES / "road-labelled.png"
+ROAD = IMAGES / "road.png"
 
 BACKGROUND, TEXT = (30, 32, 30), (250, 240, 214)
 # The mod's "By distance" colours, from Drawing.lua.

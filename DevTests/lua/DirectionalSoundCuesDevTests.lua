@@ -2687,6 +2687,14 @@ local function dress()
 	setOption("size", 4)
 	setOption("strength", 3)
 	getClimateManager():stopWeatherAndThunder()
+	-- Clear weather. Fog and clouds are random, and wash the picture out.
+	for _, id in ipairs({ ClimateManager.FLOAT_FOG_INTENSITY, ClimateManager.FLOAT_CLOUD_INTENSITY,
+		ClimateManager.FLOAT_DESATURATION }) do
+		local float = getClimateManager():getClimateFloat(id)
+		float:setAdminValue(0)
+		float:setEnableAdmin(true)
+		Kit.onCleanup(function() float:setEnableAdmin(false) end)
+	end
 end
 
 --- Two captures of the same moment, with the cues and without them.
@@ -2820,8 +2828,8 @@ local MAX_STEP_MS = 100 -- as in Tracking.lua
 local function onRoad() return Kit.teleport(10676, 9363, 0) end
 
 --- Saves a picture every FRAME_MS and prints where each cue is on it, so that
---- tools/make-workshop-clips.py can add labels. `events` are { seconds, function } pairs in order.
-local function film(c, name, length, events)
+--- tools/make-workshop-clips.py can add labels. `events` are { seconds, function } pairs in order. `isOver` can end the clip early.
+local function film(c, name, length, events, isOver)
 	-- Saving a picture takes longer than a tick, and the mod's clock moves on by MAX_STEP_MS at most each
 	-- tick. Going by the same clock makes the clip play at the speed a player sees.
 	c.state.filmed = {}
@@ -2850,7 +2858,7 @@ local function film(c, name, length, events)
 			getCore():TakeFullScreenshot(string.format("%s-%03d.png", name, frame))
 			frame = frame + 1
 		end
-		return elapsed >= length * 1000
+		return elapsed >= length * 1000 or isOver ~= nil and isOver()
 	end, length * 8 + 10)
 end
 
@@ -2901,14 +2909,14 @@ local function silenceDevices()
 	end
 end
 
-local function clipSteps(play, expected)
+local function clipSteps(play, expected, facing)
 	return {
 		watch,
 		onRoad,
 		function()
 			dress()
 			silenceDevices()
-			getPlayer():setDir(IsoDirections.SE)
+			getPlayer():setDir(facing or IsoDirections.SE)
 			getGameTime():setTimeOfDay(12)
 			-- The clips show the cues, not the game's windows.
 			for _, window in ipairs({ getPlayerInventory(0), getPlayerLoot(0), getPlayerHotbar(0) }) do
@@ -2935,19 +2943,36 @@ local function showOnly(zombies, electronics, others)
 	end
 end
 
+--- A zombie comes up from behind. The arc points at it before the player turns round and sees it, so the
+--- clip explains itself without labels.
 local function filmPreview(c)
 	local cast = actors(c)
-	setOption("devices", true)
-	local window, radio = build("window", -16, -9), nil
-	return film(c, "preview", 10, {
-		{ 0.4, cast.add("calm", function() return placedZombie(-4.5, 4.5) end) },
-		{ 1.8, cast.add("hunting", chaser) },
-		{ 3.2, function() window:smashWindow(false, false) end },
-		{ 4.8, function() radio = playingRadio(7, 7) end },
-		{ 6.5, cast.stop("calm") },
-		{ 7.3, cast.stop("hunting") },
-		{ 7.8, function() radio:getDeviceData():setIsTurnedOn(false) end },
-	})
+	local player = getPlayer()
+	local zombie, isHunting, hasTurned = nil, false, false
+	Kit.listen("OnTick", function()
+		if isHunting and not zombie:getTarget() then
+			zombie:spotted(player, true)
+			zombie:pathToCharacter(player)
+		end
+		hasTurned = hasTurned or isHunting and zombie:DistTo(player) < 4.2
+		if hasTurned then
+			player:faceThisObject(zombie)
+		else
+			-- To the left of the screen, away from the zombie.
+			player:faceLocationF(player:getX() - 3, player:getY() + 3)
+		end
+	end)
+	return film(c, "preview", 9, {
+		{ 0.6, cast.add("zombie", function()
+			zombie = placedZombie(3, -3)
+			zombie:faceThisObject(player)
+			return zombie
+		end) },
+		{ 1.7, function()
+			zombie:setUseless(false)
+			isHunting = true
+		end },
+	}, function() return isHunting and zombie:DistTo(player) < 1.6 end)
 end
 
 local function filmZombies(c)
@@ -3003,7 +3028,7 @@ ZomboidDevTests.batch {
 	id = "page-clips",
 	sandbox = { Zombies = 6, Helicopter = 1, MetaEvent = 1, Alarm = 1, ["ZombieLore.Speed"] = 3 },
 	cases = {
-		{ id = "page-clips.preview", limit = 120, steps = clipSteps(filmPreview, { "smooth", "claw", "glass", "wave" }) },
+		{ id = "page-clips.preview", limit = 120, steps = clipSteps(filmPreview, { "smooth", "claw" }, IsoDirections.SW) },
 		{ id = "page-clips.zombies", limit = 120, steps = clipSteps(filmZombies, { "smooth", "claw", "mark_door" }) },
 		{ id = "page-clips.electronics", limit = 120, steps = clipSteps(filmElectronics, { "wave" }) },
 		{ id = "page-clips.others", limit = 120, steps = clipSteps(filmOthers, { "gun", "vehicle", "glass", "helicopter" }) },

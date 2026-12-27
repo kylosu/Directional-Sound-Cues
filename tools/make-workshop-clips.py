@@ -1,9 +1,11 @@
-"""Make the labelled Workshop GIFs and stills from filmed clips (needs Pillow).
+"""Make the Workshop GIFs and the road still from filmed clips (needs Pillow).
 
     python tools/make-workshop-clips.py <run folder>
 
 The run folder is a DevTests run of the `page-clips` batch. The game films the cues without any labels, and
-prints where each cue is on every frame. This adds the labels as callouts, so they read as notes on the picture.
+prints where each cue is on every frame. For sound-types.gif this adds the labels as callouts, so they read as
+notes on the picture. The preview has none: the zombie walks in where the arc points. A run of only one of the two
+remakes only its own files.
 """
 import argparse
 import math
@@ -25,7 +27,9 @@ NAMES = {"smooth": "Zombie", "claw": "Zombie\nhunting", "mark_door": "Zombie at\
 # The TV plays to the right of the character and the radio to the left.
 TV = "TV"
 # Crops are x, y, size on a screen 720 high. The wide one also takes in the icons at the bottom.
-CLOSE, WIDE = (340, 18, 604), (288, 8, 704)
+CLOSE, WIDE = (400, 18, 604), (288, 8, 704)
+# How many frames the preview takes to fade back to its start, and how long before its end the still is.
+FADE_FRAMES, STILL_BEFORE_END = 2, 5
 
 
 def read_run(run):
@@ -67,8 +71,8 @@ def draw_label(image, text, at, target, opacity, size):
     return Image.alpha_composite(image, layer)
 
 
-def compose(frame, size, crop, heading=None):
-    """One frame, cropped and labelled."""
+def compose(frame, size, crop, heading=None, has_labels=True):
+    """One frame, cropped, with its labels."""
     path, cues, (width, height) = frame
     unit = height / 720
     left = width / 2 + (crop[0] - 640) * unit
@@ -77,7 +81,7 @@ def compose(frame, size, crop, heading=None):
     image = image.resize((size, size), Image.LANCZOS).convert("RGBA")
     scale = size / side
     text_size = round(size * 0.062)
-    for kind, x, y, alpha in cues:
+    for kind, x, y, alpha in cues if has_labels else ():
         x, y = (x - left) * scale, (y - top) * scale
         opacity = min(1, alpha / 0.4)
         if kind not in NAMES or opacity < 0.05:
@@ -132,12 +136,12 @@ def make_palette(frames):
     return palette
 
 
-def save_gif(frames, output):
-    """Stores only the pixels that change from one frame to the next."""
+def save_gif(frames, output, least=7):
+    """Stores only the pixels that change by more than `least` from one frame to the next."""
     palette = make_palette(frames)
     shown, written, durations = frames[0], [frames[0].quantize(palette=palette, dither=Image.Dither.NONE)], [FRAME_MS]
     for frame in frames[1:]:
-        mask = changed_mask(frame, shown, 7)
+        mask = changed_mask(frame, shown, least)
         if not mask.getbbox():
             durations[-1] += FRAME_MS
             continue
@@ -159,19 +163,22 @@ def main():
     args = parser.parse_args()
     clips = read_run(args.run)
 
-    for size in (512, 460, 400, 360):
-        written = save_gif([compose(frame, size, CLOSE) for frame in clips["preview"]], ROOT / "preview.gif")
-        if written < PREVIEW_LIMIT:
-            break
-    print(f"preview.gif: {size} px, {written:,} bytes")
+    if clips["preview"]:
+        for size in (512, 460, 400, 360):
+            frames = [compose(frame, size, CLOSE, has_labels=False) for frame in clips["preview"]]
+            frames += [Image.blend(frames[-1], frames[0], i / (FADE_FRAMES + 1)) for i in range(1, FADE_FRAMES + 1)]
+            written = save_gif(frames, ROOT / "preview.gif", least=14)
+            if written < PREVIEW_LIMIT:
+                break
+        print(f"preview.gif: {size} px, {written:,} bytes")
+        still = clips["preview"][-1 - STILL_BEFORE_END]
+        compose(still, 1024, CLOSE, has_labels=False).save(IMAGES / "road.png", optimize=True)
 
-    frames = []
-    for clip, heading in (("zombies", "Zombies only"), ("electronics", "Electronics only"), ("others", "Loud noises only")):
-        frames += [compose(frame, 600, WIDE, heading) for frame in clips[clip]]
-    print(f"sound-types.gif: {save_gif(frames, IMAGES / 'sound-types.gif'):,} bytes")
-
-    fullest = max(clips["preview"], key=lambda frame: (len({cue[0] for cue in frame[1]}), sum(c[3] for c in frame[1])))
-    compose(fullest, 1024, CLOSE).save(IMAGES / "road-labelled.png", optimize=True)
+    if clips["zombies"]:
+        frames = []
+        for clip, heading in (("zombies", "Zombies only"), ("electronics", "Electronics only"), ("others", "Loud noises only")):
+            frames += [compose(frame, 600, WIDE, heading) for frame in clips[clip]]
+        print(f"sound-types.gif: {save_gif(frames, IMAGES / 'sound-types.gif'):,} bytes")
 
 
 if __name__ == "__main__":
