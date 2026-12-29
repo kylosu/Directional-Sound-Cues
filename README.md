@@ -85,6 +85,26 @@ Change these in the game under Options, then Mods.
 | Icons: everyday noises | On, Off | Off |
 | Show distance in tiles | On, Off | Off |
 
+## Compared with other sound mods
+
+Pick this one if you want to know what a zombie is doing as well as where it is. If you play with Project Viewpoint, use Visual Sounds KA, which supports it.
+
+| Feature | Directional Sound Cues | [Visual Sounds KA](https://steamcommunity.com/sharedfiles/filedetails/?id=3778861193) | [Visual Sound Cues](https://steamcommunity.com/sharedfiles/filedetails/?id=3779020636) | [Sound Direction Indicator (42.20)](https://steamcommunity.com/sharedfiles/filedetails/?id=3774243294) |
+| --- | --- | --- | --- | --- |
+| Separate cue for hunting zombies | Yes, claw marks | Not mentioned | Not mentioned | No |
+| Marks zombies that are banging | Yes, and shows what they are hitting | Yes | Yes | No |
+| Separate alert for breaking windows and doors | Yes | Not mentioned | Not mentioned | No |
+| Several sounds at once | Yes | Yes | Yes | No, one arrow |
+| Who gets a cue when you set a limit | Most urgent zombies | Not mentioned | Nearest sounds | No limit setting |
+| Colour-blind colours | Yes | Not mentioned | Not mentioned | No |
+| Hides zombies you can see | Optional | Optional | Not mentioned | No |
+| Shows floor above or below | Yes | Yes | Yes | No |
+| Key to turn cues on and off | No | Not mentioned | Yes | No |
+| Multiplayer | Not tested on a server | Yes | Yes | Not mentioned |
+| Project Viewpoint support | Not tested | Yes | Not mentioned | No |
+
+"Not mentioned" means the mod's Workshop page doesn't say. Checked in December 2026.
+
 ## Installation
 
 1. Copy `Contents/mods/DirectionalSoundCues` into the `Zomboid/mods` folder in your user folder.
@@ -92,7 +112,7 @@ Change these in the game under Options, then Mods.
 
 ## Incompatible mods
 
-Don't run it with Sound Direction Indicator or Visual Sounds KA. Either one adds a second set of cues.
+Don't run it with Sound Direction Indicator, Visual Sounds KA or Visual Sound Cues. Each one adds a second set of cues.
 
 ## Limits
 

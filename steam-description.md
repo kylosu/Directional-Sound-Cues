@@ -41,6 +41,26 @@ A blurred blue soundwave inside the zombie arcs points at TVs, radios, and ringi
 [h2]Hearing and floors[/h2]
 Cues follow your character's hearing. Keen Hearing stretches the scale from near to far, Hard of Hearing shortens it, and Deaf characters get no cues. An arrowhead beside a cue means the sound is on a floor above or below you.
 
+[h2]Compared with other sound mods[/h2]
+Pick this one if you want to know what a zombie is doing as well as where it is. If you play with Project Viewpoint, use Visual Sounds KA, which supports it.
+
+[table]
+[tr][th]Feature[/th][th]Directional Sound Cues[/th][th][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3778861193]Visual Sounds KA[/url][/th][th][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3779020636]Visual Sound Cues[/url][/th][th][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3774243294]Sound Direction Indicator (42.20)[/url][/th][/tr]
+[tr][td]Separate cue for hunting zombies[/td][td]Yes, claw marks[/td][td]Not mentioned[/td][td]Not mentioned[/td][td]No[/td][/tr]
+[tr][td]Marks zombies that are banging[/td][td]Yes, and shows what they are hitting[/td][td]Yes[/td][td]Yes[/td][td]No[/td][/tr]
+[tr][td]Separate alert for breaking windows and doors[/td][td]Yes[/td][td]Not mentioned[/td][td]Not mentioned[/td][td]No[/td][/tr]
+[tr][td]Several sounds at once[/td][td]Yes[/td][td]Yes[/td][td]Yes[/td][td]No, one arrow[/td][/tr]
+[tr][td]Who gets a cue when you set a limit[/td][td]Most urgent zombies[/td][td]Not mentioned[/td][td]Nearest sounds[/td][td]No limit setting[/td][/tr]
+[tr][td]Colour-blind colours[/td][td]Yes[/td][td]Not mentioned[/td][td]Not mentioned[/td][td]No[/td][/tr]
+[tr][td]Hides zombies you can see[/td][td]Optional[/td][td]Optional[/td][td]Not mentioned[/td][td]No[/td][/tr]
+[tr][td]Shows floor above or below[/td][td]Yes[/td][td]Yes[/td][td]Yes[/td][td]No[/td][/tr]
+[tr][td]Key to turn cues on and off[/td][td]No[/td][td]Not mentioned[/td][td]Yes[/td][td]No[/td][/tr]
+[tr][td]Multiplayer[/td][td]Not tested on a server[/td][td]Yes[/td][td]Yes[/td][td]Not mentioned[/td][/tr]
+[tr][td]Project Viewpoint support[/td][td]Not tested[/td][td]Yes[/td][td]Not mentioned[/td][td]No[/td][/tr]
+[/table]
+
+"Not mentioned" means the mod's Workshop page doesn't say. Checked in December 2026.
+
 [h2]Settings[/h2]
 [img]https://raw.githubusercontent.com/kylosu/Directional-Sound-Cues/main/docs/images/workshop/page-settings.png[/img]
 
@@ -55,7 +75,7 @@ Open Options, then Mods. You can:
 
 [h2]Compatibility[/h2]
 [list]
-[*]Don't run it with [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3774243294]Sound Direction Indicator[/url] or [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3778861193]Visual Sounds KA[/url]. Either one adds a second set of cues.
+[*]Don't run it with Sound Direction Indicator, Visual Sounds KA or Visual Sound Cues. Each one adds a second set of cues.
 [*]I haven't tried it on a multiplayer server yet.
 [*]Split-screen isn't supported. Only the first player gets cues.
 [*]NPCs from Stay With Me count as people, not zombies.
