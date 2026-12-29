@@ -20,13 +20,17 @@ local Filtering = {}
 function Filtering.newPass(memory, player, now)
 	if player:hasTrait(CharacterTrait.DEAF) then return nil end
 	return { player = player, now = now, memory = memory, options = Options.read(),
+		isSneaking = player:isSneaking(),
 		isHardOfHearing = player:hasTrait(CharacterTrait.HARD_OF_HEARING),
 		isKeen = player:hasTrait(CharacterTrait.KEEN_HEARING) }
 end
 
 --- Whether any sound of this group can show.
 function Filtering.isGroupOn(pass, group)
-	if group == "zombie" then return pass.options.zombieVoices ~= NO_ZOMBIES end
+	if group == "zombie" then
+		if pass.options.sneakOnly and not pass.isSneaking then return false end
+		return pass.options.zombieVoices ~= NO_ZOMBIES
+	end
 	return pass.options[GROUP_OPTION[group]]
 end
 

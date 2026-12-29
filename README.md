@@ -75,6 +75,7 @@ Change these in the game under Options, then Mods.
 | Most zombie cues at once (most urgent first) | 2, 3, 4, 6, 8, No limit | No limit |
 | Zombie sounds | All within earshot, Alert zombies only, Off | All within earshot |
 | Hide zombies you can see | On, Off | Off |
+| Zombie cues only while sneaking | On, Off | Off |
 | Colour | By distance, White, Colour-blind (orange to blue) | By distance |
 | Electronics | On, Off | On |
 | Icons: loud noises (includes breaking) | On, Off | On |

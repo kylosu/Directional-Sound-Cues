@@ -2,6 +2,12 @@
 
 <!-- Agent read route: read only the newest relevant release; locate older versions by searching `^## ` headings. -->
 
+## Unreleased
+
+### Added
+
+- Added an option to show zombie arcs and claw marks only while you are sneaking. Soundwaves and icons still show when you stand. It is off by default.
+
 ## 0.3.0 - 2026-12-26
 
 Multiplayer hasn't been tested on a server in this release.

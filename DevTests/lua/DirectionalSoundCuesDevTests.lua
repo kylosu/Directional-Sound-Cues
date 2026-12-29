@@ -1131,6 +1131,64 @@ ZomboidDevTests.batch {
 			},
 		},
 		{
+			id = "features.sneak-only",
+			steps = {
+				watch,
+				openGround,
+				function(c)
+					Kit.onCleanup(function() getPlayer():setSneaking(false) end)
+					getPlayer():setSneaking(false)
+					setOption("devices", true)
+					c.state.radio = playingRadio(6, 0)
+					-- The hunting one is too far for its voice, which would count it as calm. See huntingZombie.
+					c.state.calm, c.state.hunting = stillZombie(-6, 0), huntingZombie(0, -23)
+					-- One round of noise from both zombies and something loud.
+					c.state.noise = function()
+						groan(c.state.calm)
+						groan(c.state.hunting)
+						Kit.sound(0, 10, LOUD)
+						return Wait.seconds(0.6)
+					end
+					c.state.checkOthers = function(when)
+						c:check(near(c.state.shown.waves, EAST, 8) ~= nil, when .. ": the radio has its soundwave")
+						c:check(near(c.state.shown.icons, SOUTH, 5) ~= nil, when .. ": the loud noise has its icon")
+					end
+					return Wait.untilTrue(function() return near(c.state.shown.waves, EAST, 8) ~= nil end, 10)
+				end,
+				function(c) return c.state.noise() end,
+				function(c)
+					c:check(not getPlayer():isSneaking(), "setup: the player is standing")
+					c:check(cueAt(c.state.shown.arcs, c.state.calm) ~= nil, "option off, standing: the calm zombie has an arc")
+					c:check(cueAt(c.state.shown.arcs, c.state.hunting) ~= nil, "option off, standing: so does the hunting one")
+					setOption("sneakOnly", true)
+					-- Long enough for both arcs to go.
+					return Wait.seconds(2.5)
+				end,
+				function(c) return c.state.noise() end,
+				function(c)
+					c:check(not getPlayer():isSneaking(), "setup: the player is still standing")
+					c:equal(0, arcs(c), "option on, standing: no zombie has an arc")
+					c.state.checkOthers("standing")
+					getPlayer():setSneaking(true)
+					return c.state.noise()
+				end,
+				function(c)
+					c:check(getPlayer():isSneaking(), "setup: the player is crouched")
+					c:check(cueAt(c.state.shown.arcs, c.state.calm) ~= nil, "option on, crouched: the calm zombie has an arc")
+					local hunting = cueAt(c.state.shown.arcs, c.state.hunting)
+					c:equal("claw", hunting and hunting.kind, "option on, crouched: the hunting one has claw marks")
+					c.state.checkOthers("crouched")
+					getPlayer():setSneaking(false)
+					return Wait.seconds(2.5)
+				end,
+				function(c) return c.state.noise() end,
+				function(c)
+					c:equal(0, arcs(c), "standing up again removes the arcs")
+					c.state.checkOthers("standing again")
+				end,
+			},
+		},
+		{
 			id = "features.soundwave",
 			steps = {
 				watch,

@@ -24,6 +24,8 @@
     "UI_DSC_ZombiesTip": "Shows zombies close enough to hear, including ones behind walls. A cue stays on while a zombie pauses between groans. Claw marks mean a zombie is hunting someone, and a smooth arc means it isn't. Alert zombies are louder and carry farther than calm ones. A zombie banging on a window or door has a picture of it beside its arc, with a plank across if it is barricaded. A car means it is attacking a vehicle with someone in it, or one with its siren on. A burst of lines means it is banging on something else, and a watch means it has a ringing alarm.",
     "UI_DSC_HideSeen": "Hide zombies you can see",
     "UI_DSC_HideSeenTip": "Shows arcs only for zombies out of your character's sight, such as ones behind you or behind walls.",
+    "UI_DSC_SneakOnly": "Zombie cues only while sneaking",
+    "UI_DSC_SneakOnlyTip": "Shows zombie arcs and claw marks only while your character is crouched. Soundwaves and icons, including the ones for breaking windows and doors, still show when you stand.",
     "UI_DSC_Colour": "Colour",
     "UI_DSC_Colour_Distance": "By distance",
     "UI_DSC_Colour_White": "White",

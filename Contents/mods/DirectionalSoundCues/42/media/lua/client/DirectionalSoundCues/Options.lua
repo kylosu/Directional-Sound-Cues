@@ -3,7 +3,7 @@
 
 local OPTIONS_ID = "DirectionalSoundCues"
 local IDS = { "strength", "size", "linger", "max", "zombieVoices", "hideSeen", "colour", "devices", "danger",
-	"people", "animals", "machines", "everyday", "showNumber" }
+	"people", "animals", "machines", "everyday", "showNumber", "sneakOnly" }
 
 local options = nil
 
@@ -28,6 +28,7 @@ function Options.create()
 	addChoices("zombieVoices", "UI_DSC_Zombies", "UI_DSC_ZombiesTip", 1,
 		{ "UI_DSC_Zombies_All", "UI_DSC_Zombies_Alert", "UI_DSC_Zombies_Off" })
 	options:addTickBox("hideSeen", getText("UI_DSC_HideSeen"), false, getText("UI_DSC_HideSeenTip"))
+	options:addTickBox("sneakOnly", getText("UI_DSC_SneakOnly"), false, getText("UI_DSC_SneakOnlyTip"))
 	addChoices("colour", "UI_DSC_Colour", nil, 1,
 		{ "UI_DSC_Colour_Distance", "UI_DSC_Colour_White", "UI_DSC_Colour_Blind" })
 	options:addTickBox("devices", getText("UI_DSC_Devices"), true, getText("UI_DSC_DevicesTip"))
