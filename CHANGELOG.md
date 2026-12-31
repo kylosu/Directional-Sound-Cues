@@ -2,7 +2,7 @@
 
 <!-- Agent read route: read only the newest relevant release; locate older versions by searching `^## ` headings. -->
 
-## Unreleased
+## 0.4.0 - 2026-12-31
 
 ### Added
 

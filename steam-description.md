@@ -4,7 +4,7 @@ Arcs around your character point at the zombies you can hear, including ones beh
 
 [img]https://raw.githubusercontent.com/kylosu/Directional-Sound-Cues/main/docs/images/workshop/cover.png[/img]
 
-[b]Mod version:[/b] 0.3.0
+[b]Mod version:[/b] 0.4.0
 [b]Game versions:[/b] Project Zomboid Build 42 (42.20.0 or later)
 [b]Languages:[/b] English
 
@@ -67,6 +67,7 @@ Pick this one if you want to know what a zombie is doing as well as where it is.
 Open Options, then Mods. You can:
 [list]
 [*]Hide arcs for zombies you can already see, or show alert zombies only.
+[*]Show zombie arcs and claw marks only while you are sneaking.
 [*]Limit how many zombie cues show at once. The most urgent zombies keep theirs.
 [*]Pick white cues, or an orange to blue scale for colour-blind players.
 [*]Change how strong the cues are and how far from your character they sit.
